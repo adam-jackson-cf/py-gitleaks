@@ -1,0 +1,637 @@
+{
+  "schema_version": 1,
+  "gitleaks_version": "8.30.1",
+  "description": "Shared Gitleaks differential parity scenario corpus (36 core gitleaks-ts scenarios + expanded default & Enaible custom-config scenarios). Synthetic secrets are stored as split string segments.",
+  "default_scenarios": [
+    {
+      "name": "AWS access key",
+      "source": "gitleaks-ts",
+      "rel_path": "pos/aws.txt",
+      "parts": ["AWS_ACCESS_KEY_ID=", "AKIA", "Z7Q2", "M4N6", "P5R3", "X6T5", "\n"],
+      "expect_positive": true,
+      "expected_rule_ids": ["aws-access-token"]
+    },
+    {
+      "name": "GitHub PAT",
+      "source": "gitleaks-ts",
+      "rel_path": "pos/gh_pat.txt",
+      "parts": ["export GITHUB_TOKEN=", "ghp_", "K9mP2xL7qR4vT8wZ1bN5cF3jH6yD0sA4eU2W", "\n"],
+      "expect_positive": true,
+      "expected_rule_ids": ["github-pat"]
+    },
+    {
+      "name": "GitHub OAuth",
+      "source": "gitleaks-ts",
+      "rel_path": "pos/gh_oauth.txt",
+      "parts": ["oauth=", "gho_", "R4vT8wZ1bN5cF3jH6yD0sA4eU2WK9mP2xL7q", "\n"],
+      "expect_positive": true,
+      "expected_rule_ids": ["github-oauth"]
+    },
+    {
+      "name": "GitLab PAT",
+      "source": "gitleaks-ts",
+      "rel_path": "pos/gl_pat.txt",
+      "parts": ["GITLAB_TOKEN=", "glpat-", "X9kM2pQ7vR4wZ1nB8cF3", "\n"],
+      "expect_positive": true,
+      "expected_rule_ids": ["gitlab-pat"]
+    },
+    {
+      "name": "HuggingFace token",
+      "source": "gitleaks-ts",
+      "rel_path": "pos/hf.txt",
+      "parts": ["HF_TOKEN=\"", "hf_", "KpMnQrStVxWzYbCdFgHjLmNpQrStVxWzYb", "\"\n"],
+      "expect_positive": true,
+      "expected_rule_ids": ["huggingface-access-token"]
+    },
+    {
+      "name": "npm token",
+      "source": "gitleaks-ts",
+      "rel_path": "pos/npm.txt",
+      "parts": ["//registry.npmjs.org/:_authToken=", "npm_", "K9mP2xL7qR4vT8wZ1bN5cF3jH6yD0sA4eU2W", "\n"],
+      "expect_positive": true,
+      "expected_rule_ids": ["npm-access-token"]
+    },
+    {
+      "name": "PyPI token",
+      "source": "gitleaks-ts",
+      "rel_path": "pos/pypi.txt",
+      "parts": [
+        "TWINE_PASSWORD=",
+        "pypi-AgEIcHlwaS5vcmc",
+        "CJG9mP2xL7qR4vT8wZ1bN5cF3jH6yD0sA4eU2WK9mP2xL7qR4vT8wZ1bN5cF3jH6yD0sA4eU2W",
+        "\n"
+      ],
+      "expect_positive": true,
+      "expected_rule_ids": ["pypi-upload-token"]
+    },
+    {
+      "name": "OpenAI API key",
+      "source": "gitleaks-ts",
+      "rel_path": "pos/openai.txt",
+      "parts": [
+        "OPENAI_API_KEY=",
+        "sk-proj-",
+        "Ab3Cd5Ef7Gh9Ij1Kl3Mn5Op7Qr9St1Uv3Wx5Yz7Ab3Cd5Ef7Gh9Ij1Kl3M",
+        "T3BlbkFJ",
+        "Zx8Cv6Bn4Ml2Kj0Hg8Fd6Sa4Qw2Er0Ty8Ui6Op4Lz8Cv6Bn4Ml2Kj0Hg8F",
+        "\n"
+      ],
+      "expect_positive": true,
+      "expected_rule_ids": ["openai-api-key"]
+    },
+    {
+      "name": "Anthropic API key",
+      "source": "gitleaks-ts",
+      "rel_path": "pos/anthropic.txt",
+      "parts": [
+        "ANTHROPIC_API_KEY=",
+        "sk-ant-api03-",
+        "A1b2C3d4E5f6G7h8I9j0K1l2M3n4O5p6Q7r8S9t0U1v2W3x4Y5z6A7b8C9d0E1f2G3h4I5j6K7l8M9n0O1p2Q3r4S5t6U",
+        "AA",
+        "\n"
+      ],
+      "expect_positive": true,
+      "expected_rule_ids": ["anthropic-api-key"]
+    },
+    {
+      "name": "Stripe live key",
+      "source": "gitleaks-ts",
+      "rel_path": "pos/stripe.txt",
+      "parts": ["STRIPE_KEY=", "sk_live_", "51K9mP2xL7qR4vT8wZ1bN5cF3jH6yD0sA", "\n"],
+      "expect_positive": true,
+      "expected_rule_ids": ["stripe-access-token"]
+    },
+    {
+      "name": "Slack bot token",
+      "source": "gitleaks-ts",
+      "rel_path": "pos/slack.txt",
+      "parts": ["SLACK_TOKEN=", "xoxb-", "123456789012-", "987654321098-", "K9mP2xL7qR4vT8wZ1bN5cF3j", "\n"],
+      "expect_positive": true,
+      "expected_rule_ids": ["slack-bot-token"]
+    },
+    {
+      "name": "SendGrid API key",
+      "source": "gitleaks-ts",
+      "rel_path": "pos/sendgrid.txt",
+      "parts": [
+        "SENDGRID_KEY=",
+        "SG.",
+        "K9mP2xL7qR4vT8wZ1bN5cF.",
+        "3jH6yD0sA4eU2WK9mP2xL7qR4vT8wZ1bN5cF3jH6yD0",
+        "\n"
+      ],
+      "expect_positive": true,
+      "expected_rule_ids": ["sendgrid-api-token"]
+    },
+    {
+      "name": "Linear API key",
+      "source": "gitleaks-ts",
+      "rel_path": "pos/linear.txt",
+      "parts": ["LINEAR_KEY=", "lin_api_", "K9mP2xL7qR4vT8wZ1bN5cF3jH6yD0sA4eU2WK9mP", "\n"],
+      "expect_positive": true,
+      "expected_rule_ids": ["linear-api-key"]
+    },
+    {
+      "name": "Doppler API token",
+      "source": "gitleaks-ts",
+      "rel_path": "pos/doppler.txt",
+      "parts": ["DOPPLER_TOKEN=", "dp.pt.", "K9mP2xL7qR4vT8wZ1bN5cF3jH6yD0sA4eU2WK9mP2xL", "\n"],
+      "expect_positive": true,
+      "expected_rule_ids": ["doppler-api-token"]
+    },
+    {
+      "name": "GCP API key",
+      "source": "gitleaks-ts",
+      "rel_path": "pos/gcp.txt",
+      "parts": ["MAPS_KEY=", "AIza", "SyK9mP2xL7qR4vT8wZ1bN5cF3jH6yD0sA4e", "\n"],
+      "expect_positive": true,
+      "expected_rule_ids": ["gcp-api-key"]
+    },
+    {
+      "name": "JWT token",
+      "source": "gitleaks-ts",
+      "rel_path": "pos/jwt.txt",
+      "parts": [
+        "token=",
+        "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.",
+        "eyJzdWIiOiIxMjM0NTY3ODkwIiwibmFtZSI6IkFsaWNlIiwiaWF0IjoxNzE2MjM5MDIyfQ.",
+        "K9mP2xL7qR4vT8wZ1bN5cF3jH6yD0sA4eU2WK9mP2xL",
+        "\n"
+      ],
+      "expect_positive": true,
+      "expected_rule_ids": ["jwt"]
+    },
+    {
+      "name": "PEM private key",
+      "source": "gitleaks-ts",
+      "rel_path": "pos/pem.txt",
+      "parts": [
+        "-----BEGIN ",
+        "RSA PRIVATE KEY-----\n",
+        "MIIEpAIBAAKCAQEA0Z3VS5JJcds3xfn/ygWyF8PbnGy0AHB7MhgHcTz6sE2I2yQ9\n",
+        "5kF8vQ2zL9wR3xT7mN1pB4cJ6dH8eG0fA2bC4dE6fG8hI0jK2lM4nO6pQ8rS0tU2\n",
+        "-----END ",
+        "RSA PRIVATE KEY-----\n"
+      ],
+      "expect_positive": true,
+      "expected_rule_ids": ["private-key"]
+    },
+    {
+      "name": "curl Authorization Bearer",
+      "source": "gitleaks-ts",
+      "rel_path": "pos/curl_hdr.sh",
+      "parts": ["curl -s -H \"Authorization: ", "Bearer ", "K9mP2xL7qR4vT8wZ1bN5cF3j\" https://api.example.com/v1\n"],
+      "expect_positive": true,
+      "expected_rule_ids": ["curl-auth-header"]
+    },
+    {
+      "name": "curl basic auth -u",
+      "source": "gitleaks-ts",
+      "rel_path": "pos/curl_user.sh",
+      "parts": ["curl -s -u ", "deploy:", "K9mP2xL7qR4vT8wZ https://api.example.com/v1\n"],
+      "expect_positive": true,
+      "expected_rule_ids": ["curl-auth-user"]
+    },
+    {
+      "name": "generic high-entropy API key",
+      "source": "gitleaks-ts",
+      "rel_path": "pos/generic_key.txt",
+      "parts": ["const api_key = \"", "K9mP2xL7qR4vT8wZ1bN5cF3jH6yD", "\"\n"],
+      "expect_positive": true,
+      "expected_rule_ids": ["generic-api-key"]
+    },
+    {
+      "name": "base64-encoded GitHub PAT",
+      "source": "gitleaks-ts",
+      "rel_path": "pos/b64_pat.txt",
+      "prefix": "encoded=",
+      "b64_parts": ["GITHUB_TOKEN=", "ghp_", "K9mP2xL7qR4vT8wZ1bN5cF3jH6yD0sA4eU2W"],
+      "suffix": "\n",
+      "expect_positive": true,
+      "expected_rule_ids": ["github-pat"]
+    },
+    {
+      "name": "path-gated Terraform password",
+      "source": "gitleaks-ts",
+      "rel_path": "pos/main.tf",
+      "parts": ["administrator_login_password = \"", "Abcd1234Abcd1234", "\"\n"],
+      "expect_positive": true,
+      "expected_rule_ids": ["hashicorp-tf-password"]
+    },
+    {
+      "name": "HF snake_case identifier",
+      "source": "gitleaks-ts",
+      "rel_path": "neg/hf_ident.ts",
+      "parts": ["const hf_model_loading_cache_hit_ratio = 0.94;\n"],
+      "expect_positive": false
+    },
+    {
+      "name": "npm env identifier",
+      "source": "gitleaks-ts",
+      "rel_path": "neg/npm_ident.ts",
+      "parts": ["const npm_package_config_version_string = '1.2.3';\n"],
+      "expect_positive": false
+    },
+    {
+      "name": "AWS docs example key",
+      "source": "gitleaks-ts",
+      "rel_path": "neg/aws_example.txt",
+      "parts": ["AWS_ACCESS_KEY_ID=", "AKIA", "IOSFODNN7EXAMPLE\n"],
+      "expect_positive": false
+    },
+    {
+      "name": "placeholder template vars",
+      "source": "gitleaks-ts",
+      "rel_path": "neg/templates.sh",
+      "parts": ["API_KEY=$MY_API_KEY\nSECRET=${DB_SECRET}\nTOKEN={{ vault_token }}\nGH=${{ secrets.GITHUB_TOKEN }}\n"],
+      "expect_positive": false
+    },
+    {
+      "name": "stopword values in generic-api-key",
+      "source": "gitleaks-ts",
+      "rel_path": "neg/stopwords.ts",
+      "parts": ["const api_key = \"configuration_template\";\nconst secret_token = \"development_placeholder\";\nconst auth_key = \"application_controller\";\n"],
+      "expect_positive": false
+    },
+    {
+      "name": "CSS & ternary false triggers",
+      "source": "gitleaks-ts",
+      "rel_path": "neg/ui.ts",
+      "parts": ["const style = 'background: #1a2b3c; border-color: rgba(0,0,0,0.2);';\nconst label = isActive ? 'enabled' : 'disabled';\n"],
+      "expect_positive": false
+    },
+    {
+      "name": "gitleaks:allow comment",
+      "source": "gitleaks-ts",
+      "rel_path": "neg/allowed.txt",
+      "parts": ["GITHUB_TOKEN=", "ghp_", "K9mP2xL7qR4vT8wZ1bN5cF3jH6yD0sA4eU2W", " # gitleaks:allow\n"],
+      "expect_positive": false
+    },
+    {
+      "name": "global allowlist lockfile path",
+      "source": "gitleaks-ts",
+      "rel_path": "neg/package-lock.json",
+      "parts": ["{\"token\": \"", "ghp_", "K9mP2xL7qR4vT8wZ1bN5cF3jH6yD0sA4eU2W", "\"}\n"],
+      "expect_positive": false
+    },
+    {
+      "name": "global allowlist file path values",
+      "source": "gitleaks-ts",
+      "rel_path": "neg/paths.txt",
+      "parts": ["api_key = \"/Users/alice/projects/app/config\"\nsecret_path = \"/usr/local/bin/helper\"\n"],
+      "expect_positive": false
+    },
+    {
+      "name": "path-gated Terraform password in .txt (wrong extension)",
+      "source": "gitleaks-ts",
+      "rel_path": "neg/tf_wrong_ext.txt",
+      "parts": ["administrator_login_password = \"", "Abcd1234Abcd1234", "\"\n"],
+      "expect_positive": false
+    },
+    {
+      "name": "normal TypeScript code & git diff",
+      "source": "gitleaks-ts",
+      "rel_path": "neg/code_diff.ts",
+      "parts": ["+export function computeRate(num: number, den: number): number {\n+  return den > 0 ? (100 * num) / den : 0;\n+}\n"],
+      "expect_positive": false
+    },
+    {
+      "name": "curl without auth flags",
+      "source": "gitleaks-ts",
+      "rel_path": "neg/curl_clean.sh",
+      "parts": ["curl -sS -H \"Content-Type: application/json\" https://api.example.com/health\n"],
+      "expect_positive": false
+    },
+    {
+      "name": "UUID and git SHA hashes",
+      "source": "gitleaks-ts",
+      "rel_path": "neg/hashes.txt",
+      "parts": ["session_id=550e8400-e29b-41d4-a716-446655440000\ncommit=fa2b664c8d9e10f234567890abcdef1234567890\n"],
+      "expect_positive": false
+    },
+    {
+      "name": "repeated placeholder secret",
+      "source": "gitleaks-ts",
+      "rel_path": "neg/repeated.txt",
+      "parts": ["api_key = \"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\"\nsecret = \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"\n"],
+      "expect_positive": false
+    },
+
+    {
+      "name": "GitHub fine-grained PAT",
+      "source": "gitleaks-py-expanded",
+      "rel_path": "pos/gh_fg_pat.txt",
+      "parts": [
+        "TOKEN=",
+        "github_pat_",
+        "11AA22BB33CC44DD55EE66_",
+        "K9mP2xL7qR4vT8wZ1bN5cF3jH6yD0sA4eU2WK9mP2xL7qR4vT8wZ1bN5cF3",
+        "\n"
+      ],
+      "expect_positive": true,
+      "expected_rule_ids": ["github-fine-grained-pat"]
+    },
+    {
+      "name": "GitLab pipeline trigger token",
+      "source": "gitleaks-py-expanded",
+      "rel_path": "pos/gl_ptt.txt",
+      "parts": ["TRIGGER=", "glptt-", "a1b2c3d4e5f678901234567890abcdef12345678", "\n"],
+      "expect_positive": true,
+      "expected_rule_ids": ["gitlab-ptt"]
+    },
+    {
+      "name": "GitLab runner registration token",
+      "source": "gitleaks-py-expanded",
+      "rel_path": "pos/gl_rrt.txt",
+      "parts": ["RUNNER=", "GR1348941", "K9mP2xL7qR4vT8wZ1bN5", "\n"],
+      "expect_positive": true,
+      "expected_rule_ids": ["gitlab-rrt"]
+    },
+    {
+      "name": "Postman API token",
+      "source": "gitleaks-py-expanded",
+      "rel_path": "pos/postman.txt",
+      "parts": ["POSTMAN_KEY=", "PMAK-", "64a1b2c3d4e5f67890123456-", "7890abcdef1234567890abcdef12345678", "\n"],
+      "expect_positive": true,
+      "expected_rule_ids": ["postman-api-token"]
+    },
+    {
+      "name": "Slack user token",
+      "source": "gitleaks-py-expanded",
+      "rel_path": "pos/slack_user.txt",
+      "parts": ["SLACK_USER=", "xoxp-", "123456789012-", "987654321098-", "456789012345-", "K9mP2xL7qR4vT8wZ1bN5cF3jH6yD0sA4", "\n"],
+      "expect_positive": true,
+      "expected_rule_ids": ["slack-user-token"]
+    },
+    {
+      "name": "Slack webhook URL",
+      "source": "gitleaks-py-expanded",
+      "rel_path": "pos/slack_webhook.txt",
+      "parts": ["WEBHOOK=https://hooks.slack.com/services/", "T9K2M4P6R/", "B8Q3W5E7T/", "K9mP2xL7qR4vT8wZ1bN5cF3j", "\n"],
+      "expect_positive": true,
+      "expected_rule_ids": ["slack-webhook-url"]
+    },
+    {
+      "name": "Twilio API key",
+      "source": "gitleaks-py-expanded",
+      "rel_path": "pos/twilio.txt",
+      "parts": ["TWILIO_API_KEY=", "SK", "a1b2c3d4e5f67890abcdef1234567890", "\n"],
+      "expect_positive": true,
+      "expected_rule_ids": ["twilio-api-key"]
+    },
+    {
+      "name": "Mailchimp API key",
+      "source": "gitleaks-py-expanded",
+      "rel_path": "pos/mailchimp.txt",
+      "parts": ["MAILCHIMP_KEY=", "a1b2c3d4e5f67890abcdef1234567890", "-us14\n"],
+      "expect_positive": true,
+      "expected_rule_ids": ["mailchimp-api-key"]
+    },
+    {
+      "name": "AWS STS temporary key (ASIA)",
+      "source": "gitleaks-py-expanded",
+      "rel_path": "pos/aws_asia.txt",
+      "parts": ["AWS_ACCESS_KEY_ID=", "ASIA", "Z7Q2", "M4N6", "P5R3", "X6T5", "\n"],
+      "expect_positive": true,
+      "expected_rule_ids": ["aws-access-token"]
+    },
+    {
+      "name": "Sendinblue/Brevo API key",
+      "source": "gitleaks-py-expanded",
+      "rel_path": "pos/sendinblue.txt",
+      "parts": [
+        "BREVO_KEY=",
+        "xkeysib-",
+        "a1b2c3d4e5f67890abcdef1234567890a1b2c3d4e5f67890abcdef1234567890-",
+        "K9mP2xL7qR4vT8wZ",
+        "\n"
+      ],
+      "expect_positive": true,
+      "expected_rule_ids": ["sendinblue-api-token"]
+    },
+    {
+      "name": "CRLF multiline file with secret on line 3",
+      "source": "gitleaks-py-expanded",
+      "rel_path": "pos/crlf_line3.env",
+      "parts": ["APP_NAME=demo\r\nDEBUG=false\r\nGITHUB_TOKEN=", "ghp_", "K9mP2xL7qR4vT8wZ1bN5cF3jH6yD0sA4eU2W", "\r\n"],
+      "expect_positive": true,
+      "expected_rule_ids": ["github-pat"],
+      "expected_line": 3
+    },
+    {
+      "name": "percent-encoded GitHub PAT in URL query",
+      "source": "gitleaks-py-expanded",
+      "rel_path": "pos/pct_pat.txt",
+      "parts": ["https://example.test/cb?data=token%3D", "ghp_", "K9mP2xL7qR4vT8wZ1bN5cF3jH6yD0sA4eU2W", "\n"],
+      "expect_positive": true,
+      "expected_rule_ids": ["github-pat"]
+    },
+    {
+      "name": "Kubernetes secret YAML (path-gated positive)",
+      "source": "gitleaks-py-expanded",
+      "rel_path": "pos/secret.yaml",
+      "parts": [
+        "apiVersion: v1\nkind: Secret\nmetadata:\n  name: app-creds\ndata:\n  tls_bundle: ",
+        "UzNjcjN0UDRzc3cwcmQ5ODc2NTQzMjE=",
+        "\n"
+      ],
+      "expect_positive": true,
+      "expected_rule_ids": ["kubernetes-secret-yaml"]
+    },
+    {
+      "name": "Kubernetes secret in .txt (wrong extension negative)",
+      "source": "gitleaks-py-expanded",
+      "rel_path": "neg/k8s_wrong_ext.txt",
+      "parts": [
+        "apiVersion: v1\nkind: Secret\nmetadata:\n  name: app-creds\ndata:\n  tls_bundle: ",
+        "UzNjcjN0UDRzc3cwcmQ5ODc2NTQzMjE=",
+        "\n"
+      ],
+      "expect_positive": false
+    },
+    {
+      "name": "NuGet config password (path-gated positive)",
+      "source": "gitleaks-py-expanded",
+      "rel_path": "pos/NuGet.Config",
+      "parts": ["<configuration><add key=\"ClearTextPassword\" value=\"", "K9mP2xL7qR4vT8wZ", "\" /></configuration>\n"],
+      "expect_positive": true,
+      "expected_rule_ids": ["nuget-config-password"]
+    },
+    {
+      "name": "NuGet config password in .xml (wrong extension negative)",
+      "source": "gitleaks-py-expanded",
+      "rel_path": "neg/nuget_wrong.xml",
+      "parts": ["<configuration><add key=\"ClearTextPassword\" value=\"", "K9mP2xL7qR4vT8wZ", "\" /></configuration>\n"],
+      "expect_positive": false
+    },
+    {
+      "name": "PKCS12 path-only file detection",
+      "source": "gitleaks-py-expanded",
+      "rel_path": "pos/bundle.pfx",
+      "parts": ["placeholder binary content\n"],
+      "expect_positive": true,
+      "expected_rule_ids": ["pkcs12-file"],
+      "expected_line": 0
+    },
+    {
+      "name": "global allowlist poetry.lock path",
+      "source": "gitleaks-py-expanded",
+      "rel_path": "neg/poetry.lock",
+      "parts": ["token = \"", "ghp_", "K9mP2xL7qR4vT8wZ1bN5cF3jH6yD0sA4eU2W", "\"\n"],
+      "expect_positive": false
+    },
+    {
+      "name": "global allowlist yarn.lock path",
+      "source": "gitleaks-py-expanded",
+      "rel_path": "neg/yarn.lock",
+      "parts": ["token = \"", "ghp_", "K9mP2xL7qR4vT8wZ1bN5cF3jH6yD0sA4eU2W", "\"\n"],
+      "expect_positive": false
+    },
+    {
+      "name": "Python code with normal variables and docstrings",
+      "source": "gitleaks-py-expanded",
+      "rel_path": "neg/normal_python.py",
+      "parts": [
+        "def compute_checksum(payload: bytes) -> str:\n",
+        "    \"\"\"Return a deterministic digest.\"\"\"\n",
+        "    return f\"{len(payload)}:ok\"\n"
+      ],
+      "expect_positive": false
+    }
+  ],
+  "enaible_scenarios": [
+    {
+      "name": "Enaible basic-auth postgres URL",
+      "source": "enaible-custom",
+      "rel_path": "enaible/pos_pg.py",
+      "parts": ["db_url = \"postgres://", "svc_prod:", "Xy9$kL2mNpQr45", "@db.prod.internal/app\"\n"],
+      "expect_positive": true,
+      "expected_rule_ids": ["basic-auth-credentials"],
+      "expected_line": 1
+    },
+    {
+      "name": "Enaible basic-auth postgresql URL",
+      "source": "enaible-custom",
+      "rel_path": "enaible/pos_psql.py",
+      "parts": ["DSN = \"postgresql://", "app_writer:", "Q7wE9rT2yU4iO6pA", "@pg.internal:5432/prod\"\n"],
+      "expect_positive": true,
+      "expected_rule_ids": ["basic-auth-credentials"]
+    },
+    {
+      "name": "Enaible basic-auth mongodb+srv URL",
+      "source": "enaible-custom",
+      "rel_path": "enaible/pos_mongo.py",
+      "parts": ["MONGO = \"mongodb+srv://", "atlas_svc:", "K9mP2xL7qR4vT8wZ", "@cluster0.internal.net/db\"\n"],
+      "expect_positive": true,
+      "expected_rule_ids": ["basic-auth-credentials"]
+    },
+    {
+      "name": "Enaible basic-auth redis URL",
+      "source": "enaible-custom",
+      "rel_path": "enaible/pos_redis.py",
+      "parts": ["REDIS = \"redis://", "cache_ops:", "M4nB6vC8xZ2aS9dF", "@redis.internal:6379/0\"\n"],
+      "expect_positive": true,
+      "expected_rule_ids": ["basic-auth-credentials"]
+    },
+    {
+      "name": "Enaible basic-auth amqp URL",
+      "source": "enaible-custom",
+      "rel_path": "enaible/pos_amqp.py",
+      "parts": ["BROKER = \"amqp://", "mq_worker:", "H7jK9lP2qW4eR6tY", "@rabbit.internal:5672/vhost\"\n"],
+      "expect_positive": true,
+      "expected_rule_ids": ["basic-auth-credentials"]
+    },
+    {
+      "name": "Enaible basic-auth https URL",
+      "source": "enaible-custom",
+      "rel_path": "enaible/pos_https.py",
+      "parts": ["ENDPOINT = \"https://", "ci_bot:", "P3oI5uY7tR9eW1qA", "@artifacts.internal.corp/pkg\"\n"],
+      "expect_positive": true,
+      "expected_rule_ids": ["basic-auth-credentials"]
+    },
+    {
+      "name": "Enaible basic-auth allowlisted placeholder username",
+      "source": "enaible-custom",
+      "rel_path": "enaible/neg_user.py",
+      "parts": ["db_url = \"postgres://user:Xy9$kL2mNpQr45@db.example.com/app\"\n"],
+      "expect_positive": false
+    },
+    {
+      "name": "Enaible basic-auth allowlisted placeholder password",
+      "source": "enaible-custom",
+      "rel_path": "enaible/neg_pass.py",
+      "parts": ["db_url = \"postgres://svc_prod:password@db.example.com/app\"\n"],
+      "expect_positive": false
+    },
+    {
+      "name": "Enaible basic-auth allowlisted env template vars",
+      "source": "enaible-custom",
+      "rel_path": "enaible/neg_envvar.sh",
+      "parts": [
+        "DB_A=\"postgres://${DB_USER}:${DB_PASS}@db.internal/app\"\n",
+        "DB_B=\"postgres://$DB_USER:$DB_PASS@db.internal/app\"\n"
+      ],
+      "expect_positive": false
+    },
+    {
+      "name": "Enaible secret-keyword DB_PASSWORD",
+      "source": "enaible-custom",
+      "rel_path": "enaible/pos_db_pw.env",
+      "parts": ["DB_PASSWORD=", "hunter2supersecretXYZ123987", "\n"],
+      "expect_positive": true,
+      "expected_rule_ids": ["secret-keyword"],
+      "expected_line": 1
+    },
+    {
+      "name": "Enaible secret-keyword client_secret",
+      "source": "enaible-custom",
+      "rel_path": "enaible/pos_client_secret.py",
+      "parts": ["client_secret = \"", "m9K2pL7qR4vT8wZ1bN5c", "\"\n"],
+      "expect_positive": true,
+      "expected_rule_ids": ["secret-keyword"]
+    },
+    {
+      "name": "Enaible secret-keyword master_password",
+      "source": "enaible-custom",
+      "rel_path": "enaible/pos_master_pw.yaml",
+      "parts": ["master_password: \"", "V8nM2kL5pQ9rT3wX7zB1", "\"\n"],
+      "expect_positive": true,
+      "expected_rule_ids": ["secret-keyword"]
+    },
+    {
+      "name": "Enaible secret-keyword auth_token",
+      "source": "enaible-custom",
+      "rel_path": "enaible/pos_auth_tok.py",
+      "parts": ["auth_token = '", "Q4wE8rT2yU6iO9pA3sD5", "'\n"],
+      "expect_positive": true,
+      "expected_rule_ids": ["secret-keyword"]
+    },
+    {
+      "name": "Enaible secret-keyword allowlisted example/placeholder values",
+      "source": "enaible-custom",
+      "rel_path": "enaible/neg_kw_allow.py",
+      "parts": [
+        "API_KEY = \"example_placeholder_key_value\"\n",
+        "client_secret = \"your_live_secret_value_here\"\n",
+        "db_password = \"mock_database_credential_val\"\n",
+        "auth_token = \"dummy_token_for_unit_tests\"\n"
+      ],
+      "expect_positive": false
+    },
+    {
+      "name": "Enaible secret-keyword low entropy rejected",
+      "source": "enaible-custom",
+      "rel_path": "enaible/neg_low_entropy.py",
+      "parts": ["api_key = \"aaabbbcccdddeeefff\"\n"],
+      "expect_positive": false
+    },
+    {
+      "name": "Enaible extended default AWS key still works",
+      "source": "enaible-custom",
+      "rel_path": "enaible/pos_default_aws.py",
+      "parts": ["aws_key = \"", "AKIA", "Q7X5M2K6L4P3R5T2", "\"\n"],
+      "expect_positive": true,
+      "expected_rule_ids": ["aws-access-token"]
+    }
+  ]
+}
