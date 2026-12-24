@@ -140,7 +140,7 @@ with zero long-lived PyPI API tokens:
 1. **One-time PyPI setup:** In PyPI (and optionally TestPyPI) → **Account Settings → Publishing → Add a new pending publisher**:
    - **PyPI Project Name:** `py-gitleaks`
    - **Owner:** `adam-jackson-cf`
-   - **Repository name:** `gitleaks-py`
+   - **Repository name:** `py-gitleaks`
    - **Workflow name:** `release.yml`
    - **Environment name:** `pypi` (and `testpypi` on TestPyPI)
 2. **One-time GitHub setup:** Create GitHub repository environments named `pypi` (and optionally `testpypi`).

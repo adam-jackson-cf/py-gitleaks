@@ -41,10 +41,10 @@ dependencies = []
 py-gitleaks = "gitleaks_py.cli:main"
 
 [project.urls]
-Homepage = "https://github.com/adam-jackson-cf/gitleaks-py"
-Repository = "https://github.com/adam-jackson-cf/gitleaks-py"
-Issues = "https://github.com/adam-jackson-cf/gitleaks-py/issues"
-Changelog = "https://github.com/adam-jackson-cf/gitleaks-py/blob/main/CHANGELOG.md"
+Homepage = "https://github.com/adam-jackson-cf/py-gitleaks"
+Repository = "https://github.com/adam-jackson-cf/py-gitleaks"
+Issues = "https://github.com/adam-jackson-cf/py-gitleaks/issues"
+Changelog = "https://github.com/adam-jackson-cf/py-gitleaks/blob/main/CHANGELOG.md"
 
 [dependency-groups]
 dev = [
