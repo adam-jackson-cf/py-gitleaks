@@ -64,6 +64,7 @@ packages = ["src/py_gitleaks"]
 include = [
     "/src",
     "/config",
+    "/docs",
     "/scripts",
     "/tests",
     "/checks",
