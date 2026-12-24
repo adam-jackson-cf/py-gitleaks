@@ -42,6 +42,33 @@ if [[ "${TIER}" == "commit" || "${TIER}" == "ci" ]]; then
   uv build --out-dir "${TMP_DIST}"
   uv run twine check --strict "${TMP_DIST}"/*
 
+  echo "[py-gitleaks] Verifying wheel and sdist archive contents..."
+  TMP_DIST="${TMP_DIST}" uv run python - <<'PY'
+import os, tarfile, zipfile
+from pathlib import Path
+
+dist_dir = Path(os.environ["TMP_DIST"])
+whl = next(dist_dir.glob("py_gitleaks-*.whl"))
+with zipfile.ZipFile(whl) as zf:
+    names = set(zf.namelist())
+    assert "py_gitleaks/py.typed" in names, "Missing py.typed in wheel"
+    assert any(n.endswith("licenses/LICENSE") for n in names), "Missing LICENSE in wheel"
+    assert any(n.endswith("licenses/THIRD_PARTY_NOTICES.md") for n in names), "Missing THIRD_PARTY_NOTICES.md in wheel"
+    assert any(n.endswith("licenses/config/GITLEAKS-LICENSE") for n in names), "Missing GITLEAKS-LICENSE in wheel"
+    assert not any("HANDOFF.md" in n for n in names), "HANDOFF.md leaked into wheel"
+
+sdist = next(dist_dir.glob("py_gitleaks-*.tar.gz"))
+with tarfile.open(sdist, "r:gz") as tf:
+    names = tf.getnames()
+    assert any(n.endswith("/LICENSE") for n in names), "Missing LICENSE in sdist"
+    assert any(n.endswith("/THIRD_PARTY_NOTICES.md") for n in names), "Missing THIRD_PARTY_NOTICES.md in sdist"
+    assert any(n.endswith("/README.md") for n in names), "Missing README.md in sdist"
+    assert any(n.endswith("/CHANGELOG.md") for n in names), "Missing CHANGELOG.md in sdist"
+    assert any(n.endswith("/config/gitleaks.toml") for n in names), "Missing config/gitleaks.toml in sdist"
+    assert not any("HANDOFF.md" in n for n in names), "HANDOFF.md leaked into sdist"
+print("Archive verification passed:", whl.name, sdist.name)
+PY
+
   WHEEL_PATH="$(ls "${TMP_DIST}"/py_gitleaks-*.whl | head -n 1)"
   SDIST_PATH="$(ls "${TMP_DIST}"/py_gitleaks-*.tar.gz | head -n 1)"
 
