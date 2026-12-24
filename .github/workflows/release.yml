@@ -1,0 +1,157 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      target:
+        description: "Publish target (testpypi for dry-run, pypi for official release, none for build-only)"
+        required: true
+        default: "testpypi"
+        type: choice
+        options:
+          - testpypi
+          - pypi
+          - none
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  build-and-verify:
+    name: Verify, Build & Attest Distributions
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    outputs:
+      version: ${{ steps.meta.outputs.version }}
+      tag: ${{ steps.meta.outputs.tag }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Set up uv
+        uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+
+      - name: Sync dependencies
+        run: uv sync --frozen --python 3.12
+
+      - name: Verify package version matches tag
+        id: meta
+        shell: bash
+        run: |
+          set -euo pipefail
+          VERSION="$(uv run python -c 'import gitleaks_py; print(gitleaks_py.__version__)')"
+          TAG="v${VERSION}"
+          if [[ "${GITHUB_REF_TYPE}" == "tag" && "${GITHUB_REF_NAME}" != "${TAG}" ]]; then
+            echo "Git tag ${GITHUB_REF_NAME} does not match gitleaks_py.__version__ (${VERSION})" >&2
+            exit 1
+          fi
+          echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
+          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+
+      - name: Run quality gates (catalog, ruff, mypy, pytest)
+        run: |
+          uv run python scripts/compile_rules.py --check
+          uv run ruff check
+          uv run mypy src scripts tests
+          uv run pytest -v
+
+      - name: Build wheel, sdist, CycloneDX SBOM, and SHA-256 checksums
+        shell: bash
+        run: |
+          set -euo pipefail
+          rm -rf dist
+          uv build
+          uv run twine check --strict dist/*
+          uv export --frozen --no-dev --format cyclonedx1.5 -o dist/sbom.cdx.json
+          (cd dist && sha256sum *.whl *.tar.gz sbom.cdx.json > checksums.txt)
+
+      - name: Verify isolated --no-deps wheel install and CLI
+        shell: bash
+        run: |
+          set -euo pipefail
+          uv venv --no-project /tmp/release-smoke --python 3.12
+          uv pip install --python /tmp/release-smoke/bin/python --no-deps dist/py_gitleaks-*.whl
+          /tmp/release-smoke/bin/py-gitleaks --version
+
+      - name: Upload release distributions
+        uses: actions/upload-artifact@v4
+        with:
+          name: dist
+          path: dist/
+          retention-days: 7
+
+  publish-testpypi:
+    name: Publish to TestPyPI (OIDC)
+    needs: [build-and-verify]
+    if: github.event_name == 'workflow_dispatch' && inputs.target == 'testpypi'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment:
+      name: testpypi
+      url: https://test.pypi.org/p/py-gitleaks
+    permissions:
+      id-token: write
+    steps:
+      - name: Download distributions
+        uses: actions/download-artifact@v4
+        with:
+          name: dist
+          path: dist/
+
+      - name: Set up uv
+        uses: astral-sh/setup-uv@v5
+
+      - name: Publish to TestPyPI via OIDC Trusted Publishing
+        run: uv publish --trusted-publishing always --publish-url https://test.pypi.org/legacy/ dist/*.whl dist/*.tar.gz
+
+  publish-pypi:
+    name: Publish to PyPI (OIDC) & GitHub Release
+    needs: [build-and-verify]
+    if: github.ref_type == 'tag' || (github.event_name == 'workflow_dispatch' && inputs.target == 'pypi')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment:
+      name: pypi
+      url: https://pypi.org/p/py-gitleaks
+    permissions:
+      contents: write
+      id-token: write
+    steps:
+      - name: Download distributions
+        uses: actions/download-artifact@v4
+        with:
+          name: dist
+          path: dist/
+
+      - name: Set up uv
+        uses: astral-sh/setup-uv@v5
+
+      - name: Publish to PyPI via OIDC Trusted Publishing
+        run: uv publish --trusted-publishing always dist/*.whl dist/*.tar.gz
+
+      - name: Create or update GitHub Release
+        if: github.ref_type == 'tag'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ needs.build-and-verify.outputs.tag }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if gh release view "${RELEASE_TAG}" >/dev/null 2>&1; then
+            gh release upload "${RELEASE_TAG}" dist/* --clobber
+          else
+            gh release create "${RELEASE_TAG}" dist/* \
+              --title "${RELEASE_TAG}" \
+              --generate-notes
+          fi

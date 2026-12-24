@@ -1,38 +1,61 @@
 [build-system]
-requires = ["hatchling>=1.25.0"]
+requires = ["hatchling>=1.27.0"]
 build-backend = "hatchling.build"
 
 [project]
-name = "gitleaks-py"
-version = "0.1.0"
+name = "py-gitleaks"
+dynamic = ["version"]
 description = "Zero-dependency Python 3.12+ port of Gitleaks secret detection and redaction engine"
-readme = "README.md"
-license = { file = "LICENSE" }
+readme = { file = "README.md", content-type = "text/markdown" }
+license = "MIT"
+license-files = ["LICENSE", "THIRD_PARTY_NOTICES.md", "config/GITLEAKS-LICENSE"]
 requires-python = ">=3.12"
-authors = [{ name = "Adam Jackson" }]
-keywords = ["gitleaks", "secrets", "security", "redaction", "scanner"]
+authors = [{ name = "Adam Jackson", email = "adam.jackson@createfuture.com" }]
+maintainers = [{ name = "Adam Jackson", email = "adam.jackson@createfuture.com" }]
+keywords = [
+    "gitleaks",
+    "secrets",
+    "secret-detection",
+    "security",
+    "redaction",
+    "scanner",
+    "dlp",
+]
 classifiers = [
     "Development Status :: 4 - Beta",
+    "Environment :: Console",
     "Intended Audience :: Developers",
-    "License :: OSI Approved :: MIT License",
+    "Intended Audience :: Information Technology",
+    "Operating System :: OS Independent",
     "Programming Language :: Python :: 3",
     "Programming Language :: Python :: 3.12",
     "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3.14",
     "Topic :: Security",
+    "Topic :: Software Development :: Quality Assurance",
     "Typing :: Typed",
 ]
 dependencies = []
 
+[project.scripts]
+py-gitleaks = "gitleaks_py.cli:main"
+
 [project.urls]
 Homepage = "https://github.com/adam-jackson-cf/gitleaks-py"
 Repository = "https://github.com/adam-jackson-cf/gitleaks-py"
+Issues = "https://github.com/adam-jackson-cf/gitleaks-py/issues"
+Changelog = "https://github.com/adam-jackson-cf/gitleaks-py/blob/main/CHANGELOG.md"
 
 [dependency-groups]
 dev = [
     "mypy>=1.14.0",
     "pytest>=8.3.0",
     "ruff>=0.9.0",
+    "twine>=6.1.0",
 ]
+
+[tool.hatch.version]
+path = "src/gitleaks_py/__init__.py"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/gitleaks_py"]
@@ -43,9 +66,12 @@ include = [
     "/config",
     "/scripts",
     "/tests",
+    "/checks",
     "/LICENSE",
     "/THIRD_PARTY_NOTICES.md",
     "/README.md",
+    "/CHANGELOG.md",
+    "/pyproject.toml",
 ]
 
 [tool.ruff]

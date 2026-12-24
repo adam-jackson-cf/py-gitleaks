@@ -16,35 +16,41 @@ while [[ $# -gt 0 ]]; do
   esac
 done
 
-echo "[gitleaks-py] Checking generated rule catalog freshness..."
+echo "[py-gitleaks] Checking generated rule catalog freshness..."
 uv run python scripts/compile_rules.py --check
 
-echo "[gitleaks-py] Running ruff lint..."
+echo "[py-gitleaks] Running ruff lint..."
 uv run ruff check
 
-echo "[gitleaks-py] Running mypy --strict..."
+echo "[py-gitleaks] Running mypy --strict..."
 uv run mypy src scripts tests
 
-echo "[gitleaks-py] Running pytest suite (tier=${TIER})..."
+echo "[py-gitleaks] Running pytest suite (tier=${TIER})..."
 if [[ "${TIER}" == "edit" ]]; then
-  uv run pytest tests/test_engine.py tests/test_gitleaks_parity.py -k "not real_repo"
+  uv run pytest tests/test_engine.py tests/test_cli.py tests/test_gitleaks_parity.py -k "not real_repo"
 else
   uv run pytest -v
 fi
 
 if [[ "${TIER}" == "commit" || "${TIER}" == "ci" ]]; then
-  echo "[gitleaks-py] Building pure-Python wheel and running isolated --no-deps smoke test..."
+  echo "[py-gitleaks] Building wheel + sdist and validating PyPI metadata (twine check --strict)..."
   TMP_DIST="$(mktemp -d)"
-  TMP_VENV="$(mktemp -d)"
-  trap 'rm -rf "${TMP_DIST}" "${TMP_VENV}"' EXIT
+  TMP_VENV_WHL="$(mktemp -d)"
+  TMP_VENV_SDIST="$(mktemp -d)"
+  trap 'rm -rf "${TMP_DIST}" "${TMP_VENV_WHL}" "${TMP_VENV_SDIST}"' EXIT
 
-  uv build --wheel --out-dir "${TMP_DIST}"
-  WHEEL_PATH="$(ls "${TMP_DIST}"/gitleaks_py-*.whl | head -n 1)"
+  uv build --out-dir "${TMP_DIST}"
+  uv run twine check --strict "${TMP_DIST}"/*
 
-  uv venv --no-project --seed "${TMP_VENV}" >/dev/null 2>&1 || uv venv --no-project "${TMP_VENV}" >/dev/null 2>&1
-  uv pip install --python "${TMP_VENV}/bin/python" --no-deps "${WHEEL_PATH}" >/dev/null
+  WHEEL_PATH="$(ls "${TMP_DIST}"/py_gitleaks-*.whl | head -n 1)"
+  SDIST_PATH="$(ls "${TMP_DIST}"/py_gitleaks-*.tar.gz | head -n 1)"
 
-  "${TMP_VENV}/bin/python" - <<'PY'
+  echo "[py-gitleaks] Running isolated --no-deps wheel + CLI smoke test..."
+  uv venv --no-project "${TMP_VENV_WHL}" >/dev/null 2>&1
+  uv pip install --python "${TMP_VENV_WHL}/bin/python" --no-deps "${WHEEL_PATH}" >/dev/null
+
+  "${TMP_VENV_WHL}/bin/py-gitleaks" --version
+  "${TMP_VENV_WHL}/bin/python" - <<'PY'
 import tempfile
 from pathlib import Path
 import gitleaks_py
@@ -74,10 +80,15 @@ with tempfile.TemporaryDirectory() as td:
     assert [f.rule_id for f in sc.scan(f"y = {tok}")] == ["github-pat"]
 
 print(
-    f"Zero-dep wheel smoke passed: gitleaks_py v{gitleaks_py.__version__} "
+    f"Zero-dep wheel smoke passed: py-gitleaks v{gitleaks_py.__version__} "
     f"({len(gitleaks_py.DEFAULT_CATALOG.rules)} rules, gitleaks baseline v{gitleaks_py.DEFAULT_CATALOG.gitleaks_version})"
 )
 PY
+
+  echo "[py-gitleaks] Running isolated --no-deps sdist build + CLI smoke test..."
+  uv venv --no-project "${TMP_VENV_SDIST}" >/dev/null 2>&1
+  uv pip install --python "${TMP_VENV_SDIST}/bin/python" --no-deps "${SDIST_PATH}" >/dev/null
+  "${TMP_VENV_SDIST}/bin/py-gitleaks" --version
 fi
 
-echo "[gitleaks-py] All checks passed (tier=${TIER})."
+echo "[py-gitleaks] All checks passed (tier=${TIER})."
