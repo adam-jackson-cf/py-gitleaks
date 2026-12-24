@@ -1,4 +1,4 @@
-"""Unit tests for the zero-dependency ``py-gitleaks`` CLI and ``python -m gitleaks_py``."""
+"""Unit tests for the zero-dependency ``py-gitleaks`` CLI and ``python -m py_gitleaks``."""
 
 from __future__ import annotations
 
@@ -8,8 +8,8 @@ import subprocess
 import sys
 from pathlib import Path
 
-from gitleaks_py import __version__
-from gitleaks_py.cli import main
+from py_gitleaks import __version__
+from py_gitleaks.cli import main
 
 _SYN_GH_PAT = "ghp_" + "A1b2C3d4E5f6G7h8I9j0K1l2M3n4O5p6Q7r8"
 
@@ -105,7 +105,7 @@ def test_cli_scan_clean_and_missing_path() -> None:
 
     stderr = io.StringIO()
     rc_missing = main(
-        ["scan", "/nonexistent/path/for/gitleaks_py_test"],
+        ["scan", "/nonexistent/path/for/py_gitleaks_test"],
         stdout=io.StringIO(),
         stderr=stderr,
     )
@@ -134,7 +134,7 @@ def test_cli_redact_stdin_and_file(tmp_path: Path) -> None:
 
 def test_python_module_entrypoint_version() -> None:
     res = subprocess.run(
-        [sys.executable, "-m", "gitleaks_py", "--version"],
+        [sys.executable, "-m", "py_gitleaks", "--version"],
         capture_output=True,
         text=True,
         check=False,

@@ -8,7 +8,7 @@ import re
 from dataclasses import dataclass
 from urllib.parse import unquote
 
-from gitleaks_py.types import DecodeKind
+from py_gitleaks.types import DecodeKind
 
 # Avoid O(N) lookbehind at every character; enforce boundary checks only on matched runs.
 _BASE64_RUN_RE = re.compile(r"[A-Za-z0-9+/_-]{24,4096}={0,2}", re.ASCII)

@@ -1,4 +1,4 @@
-"""Differential parity suite verifying gitleaks-py against real gitleaks v8.30.1 Go binary."""
+"""Differential parity suite verifying py-gitleaks against real gitleaks v8.30.1 Go binary."""
 
 from __future__ import annotations
 
@@ -14,7 +14,7 @@ from typing import Any
 
 import pytest
 
-from gitleaks_py import create_scanner
+from py_gitleaks import create_scanner
 
 _FIXTURE_PATH = Path(__file__).resolve().parent / "fixtures" / "parity_scenarios.json"
 _ENAIBLE_ROOT = Path("/Users/adamjackson/Projects/work/enaible-analyzers")
@@ -192,7 +192,7 @@ def test_differential_parity_default_corpus_against_gitleaks_binary(tmp_path: Pa
                     "scenario": sc.name,
                     "rel_path": sc.rel_path,
                     "oracle": sorted(oracle_set),
-                    "gitleaks_py": sorted(py_set),
+                    "py_gitleaks": sorted(py_set),
                     "oracle_rules": oracle_rules,
                     "py_rules": py_rules,
                 }
@@ -231,7 +231,7 @@ def test_differential_parity_enaible_custom_config_against_gitleaks_binary(tmp_p
                     "scenario": sc.name,
                     "rel_path": sc.rel_path,
                     "oracle": sorted(oracle_set),
-                    "gitleaks_py": sorted(py_set),
+                    "py_gitleaks": sorted(py_set),
                 }
             )
 
@@ -278,8 +278,8 @@ def test_real_repo_differential_parity_enaible_analyzers() -> None:
 
         assert py_triples == oracle_triples, (
             f"Real-repo parity mismatch in {target_dir}:\n"
-            f"  missing from gitleaks-py: {sorted(oracle_triples - py_triples)}\n"
-            f"  extra in gitleaks-py:     {sorted(py_triples - oracle_triples)}"
+            f"  missing from py-gitleaks: {sorted(oracle_triples - py_triples)}\n"
+            f"  extra in py-gitleaks:     {sorted(py_triples - oracle_triples)}"
         )
         assert elapsed_ms < 500.0, (
             f"Scanning {len(all_files)} files in {target_dir} took {elapsed_ms:.1f}ms (budget 500ms)"

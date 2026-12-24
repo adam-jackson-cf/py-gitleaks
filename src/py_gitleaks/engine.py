@@ -8,18 +8,18 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
-from gitleaks_py.aho_corasick import AhoCorasick
-from gitleaks_py.allowlist import (
+from py_gitleaks.aho_corasick import AhoCorasick
+from py_gitleaks.allowlist import (
     PreparedAllowlist,
     is_finding_allowed,
     is_path_allowed,
     prepare_allowlists,
 )
-from gitleaks_py.config_loader import load_toml_config
-from gitleaks_py.decode import extract_decoded_segments
-from gitleaks_py.entropy import shannon_entropy
-from gitleaks_py.rules_generated import DEFAULT_CATALOG
-from gitleaks_py.types import (
+from py_gitleaks.config_loader import load_toml_config
+from py_gitleaks.decode import extract_decoded_segments
+from py_gitleaks.entropy import shannon_entropy
+from py_gitleaks.rules_generated import DEFAULT_CATALOG
+from py_gitleaks.types import (
     PYTHON_REGEX_ADAPTER,
     CompiledCatalog,
     CompiledRegex,

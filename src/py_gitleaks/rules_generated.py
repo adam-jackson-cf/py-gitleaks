@@ -8,7 +8,7 @@ Rules compiled: 222 total (221 content, 1 path-only: pkcs12-file)
 
 from __future__ import annotations
 
-from gitleaks_py.types import (
+from py_gitleaks.types import (
     CompiledAllowlist,
     CompiledCatalog,
     CompiledPattern,

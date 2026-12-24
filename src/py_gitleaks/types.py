@@ -1,4 +1,4 @@
-"""Core types, pluggable regex adapter protocol, and exposure-kind taxonomy for gitleaks-py."""
+"""Core types, pluggable regex adapter protocol, and exposure-kind taxonomy for py-gitleaks."""
 
 from __future__ import annotations
 

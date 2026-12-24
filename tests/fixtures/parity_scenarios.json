@@ -319,7 +319,7 @@
 
     {
       "name": "GitHub fine-grained PAT",
-      "source": "gitleaks-py-expanded",
+      "source": "py-gitleaks-expanded",
       "rel_path": "pos/gh_fg_pat.txt",
       "parts": [
         "TOKEN=",
@@ -333,7 +333,7 @@
     },
     {
       "name": "GitLab pipeline trigger token",
-      "source": "gitleaks-py-expanded",
+      "source": "py-gitleaks-expanded",
       "rel_path": "pos/gl_ptt.txt",
       "parts": ["TRIGGER=", "glptt-", "a1b2c3d4e5f678901234567890abcdef12345678", "\n"],
       "expect_positive": true,
@@ -341,7 +341,7 @@
     },
     {
       "name": "GitLab runner registration token",
-      "source": "gitleaks-py-expanded",
+      "source": "py-gitleaks-expanded",
       "rel_path": "pos/gl_rrt.txt",
       "parts": ["RUNNER=", "GR1348941", "K9mP2xL7qR4vT8wZ1bN5", "\n"],
       "expect_positive": true,
@@ -349,7 +349,7 @@
     },
     {
       "name": "Postman API token",
-      "source": "gitleaks-py-expanded",
+      "source": "py-gitleaks-expanded",
       "rel_path": "pos/postman.txt",
       "parts": ["POSTMAN_KEY=", "PMAK-", "64a1b2c3d4e5f67890123456-", "7890abcdef1234567890abcdef12345678", "\n"],
       "expect_positive": true,
@@ -357,7 +357,7 @@
     },
     {
       "name": "Slack user token",
-      "source": "gitleaks-py-expanded",
+      "source": "py-gitleaks-expanded",
       "rel_path": "pos/slack_user.txt",
       "parts": ["SLACK_USER=", "xoxp-", "123456789012-", "987654321098-", "456789012345-", "K9mP2xL7qR4vT8wZ1bN5cF3jH6yD0sA4", "\n"],
       "expect_positive": true,
@@ -365,7 +365,7 @@
     },
     {
       "name": "Slack webhook URL",
-      "source": "gitleaks-py-expanded",
+      "source": "py-gitleaks-expanded",
       "rel_path": "pos/slack_webhook.txt",
       "parts": ["WEBHOOK=https://hooks.slack.com/services/", "T9K2M4P6R/", "B8Q3W5E7T/", "K9mP2xL7qR4vT8wZ1bN5cF3j", "\n"],
       "expect_positive": true,
@@ -373,7 +373,7 @@
     },
     {
       "name": "Twilio API key",
-      "source": "gitleaks-py-expanded",
+      "source": "py-gitleaks-expanded",
       "rel_path": "pos/twilio.txt",
       "parts": ["TWILIO_API_KEY=", "SK", "a1b2c3d4e5f67890abcdef1234567890", "\n"],
       "expect_positive": true,
@@ -381,7 +381,7 @@
     },
     {
       "name": "Mailchimp API key",
-      "source": "gitleaks-py-expanded",
+      "source": "py-gitleaks-expanded",
       "rel_path": "pos/mailchimp.txt",
       "parts": ["MAILCHIMP_KEY=", "a1b2c3d4e5f67890abcdef1234567890", "-us14\n"],
       "expect_positive": true,
@@ -389,7 +389,7 @@
     },
     {
       "name": "AWS STS temporary key (ASIA)",
-      "source": "gitleaks-py-expanded",
+      "source": "py-gitleaks-expanded",
       "rel_path": "pos/aws_asia.txt",
       "parts": ["AWS_ACCESS_KEY_ID=", "ASIA", "Z7Q2", "M4N6", "P5R3", "X6T5", "\n"],
       "expect_positive": true,
@@ -397,7 +397,7 @@
     },
     {
       "name": "Sendinblue/Brevo API key",
-      "source": "gitleaks-py-expanded",
+      "source": "py-gitleaks-expanded",
       "rel_path": "pos/sendinblue.txt",
       "parts": [
         "BREVO_KEY=",
@@ -411,7 +411,7 @@
     },
     {
       "name": "CRLF multiline file with secret on line 3",
-      "source": "gitleaks-py-expanded",
+      "source": "py-gitleaks-expanded",
       "rel_path": "pos/crlf_line3.env",
       "parts": ["APP_NAME=demo\r\nDEBUG=false\r\nGITHUB_TOKEN=", "ghp_", "K9mP2xL7qR4vT8wZ1bN5cF3jH6yD0sA4eU2W", "\r\n"],
       "expect_positive": true,
@@ -420,7 +420,7 @@
     },
     {
       "name": "percent-encoded GitHub PAT in URL query",
-      "source": "gitleaks-py-expanded",
+      "source": "py-gitleaks-expanded",
       "rel_path": "pos/pct_pat.txt",
       "parts": ["https://example.test/cb?data=token%3D", "ghp_", "K9mP2xL7qR4vT8wZ1bN5cF3jH6yD0sA4eU2W", "\n"],
       "expect_positive": true,
@@ -428,7 +428,7 @@
     },
     {
       "name": "Kubernetes secret YAML (path-gated positive)",
-      "source": "gitleaks-py-expanded",
+      "source": "py-gitleaks-expanded",
       "rel_path": "pos/secret.yaml",
       "parts": [
         "apiVersion: v1\nkind: Secret\nmetadata:\n  name: app-creds\ndata:\n  tls_bundle: ",
@@ -440,7 +440,7 @@
     },
     {
       "name": "Kubernetes secret in .txt (wrong extension negative)",
-      "source": "gitleaks-py-expanded",
+      "source": "py-gitleaks-expanded",
       "rel_path": "neg/k8s_wrong_ext.txt",
       "parts": [
         "apiVersion: v1\nkind: Secret\nmetadata:\n  name: app-creds\ndata:\n  tls_bundle: ",
@@ -451,7 +451,7 @@
     },
     {
       "name": "NuGet config password (path-gated positive)",
-      "source": "gitleaks-py-expanded",
+      "source": "py-gitleaks-expanded",
       "rel_path": "pos/NuGet.Config",
       "parts": ["<configuration><add key=\"ClearTextPassword\" value=\"", "K9mP2xL7qR4vT8wZ", "\" /></configuration>\n"],
       "expect_positive": true,
@@ -459,14 +459,14 @@
     },
     {
       "name": "NuGet config password in .xml (wrong extension negative)",
-      "source": "gitleaks-py-expanded",
+      "source": "py-gitleaks-expanded",
       "rel_path": "neg/nuget_wrong.xml",
       "parts": ["<configuration><add key=\"ClearTextPassword\" value=\"", "K9mP2xL7qR4vT8wZ", "\" /></configuration>\n"],
       "expect_positive": false
     },
     {
       "name": "PKCS12 path-only file detection",
-      "source": "gitleaks-py-expanded",
+      "source": "py-gitleaks-expanded",
       "rel_path": "pos/bundle.pfx",
       "parts": ["placeholder binary content\n"],
       "expect_positive": true,
@@ -475,21 +475,21 @@
     },
     {
       "name": "global allowlist poetry.lock path",
-      "source": "gitleaks-py-expanded",
+      "source": "py-gitleaks-expanded",
       "rel_path": "neg/poetry.lock",
       "parts": ["token = \"", "ghp_", "K9mP2xL7qR4vT8wZ1bN5cF3jH6yD0sA4eU2W", "\"\n"],
       "expect_positive": false
     },
     {
       "name": "global allowlist yarn.lock path",
-      "source": "gitleaks-py-expanded",
+      "source": "py-gitleaks-expanded",
       "rel_path": "neg/yarn.lock",
       "parts": ["token = \"", "ghp_", "K9mP2xL7qR4vT8wZ1bN5cF3jH6yD0sA4eU2W", "\"\n"],
       "expect_positive": false
     },
     {
       "name": "Python code with normal variables and docstrings",
-      "source": "gitleaks-py-expanded",
+      "source": "py-gitleaks-expanded",
       "rel_path": "neg/normal_python.py",
       "parts": [
         "def compute_checksum(payload: bytes) -> str:\n",

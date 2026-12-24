@@ -38,7 +38,7 @@ classifiers = [
 dependencies = []
 
 [project.scripts]
-py-gitleaks = "gitleaks_py.cli:main"
+py-gitleaks = "py_gitleaks.cli:main"
 
 [project.urls]
 Homepage = "https://github.com/adam-jackson-cf/py-gitleaks"
@@ -55,10 +55,10 @@ dev = [
 ]
 
 [tool.hatch.version]
-path = "src/gitleaks_py/__init__.py"
+path = "src/py_gitleaks/__init__.py"
 
 [tool.hatch.build.targets.wheel]
-packages = ["src/gitleaks_py"]
+packages = ["src/py_gitleaks"]
 
 [tool.hatch.build.targets.sdist]
 include = [
@@ -78,7 +78,7 @@ include = [
 target-version = "py312"
 line-length = 100
 src = ["src", "scripts", "tests"]
-extend-exclude = ["src/gitleaks_py/rules_generated.py"]
+extend-exclude = ["src/py_gitleaks/rules_generated.py"]
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "UP", "B", "SIM", "RUF"]
@@ -92,7 +92,7 @@ warn_unused_ignores = true
 mypy_path = "src"
 
 [[tool.mypy.overrides]]
-module = "gitleaks_py.rules_generated"
+module = "py_gitleaks.rules_generated"
 ignore_errors = false
 
 [tool.pytest.ini_options]

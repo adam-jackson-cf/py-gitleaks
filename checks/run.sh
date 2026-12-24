@@ -53,8 +53,8 @@ if [[ "${TIER}" == "commit" || "${TIER}" == "ci" ]]; then
   "${TMP_VENV_WHL}/bin/python" - <<'PY'
 import tempfile
 from pathlib import Path
-import gitleaks_py
-from gitleaks_py import create_scanner, redact, scan
+import py_gitleaks
+from py_gitleaks import create_scanner, redact, scan
 
 tok = "ghp_" + "K9mP2xL7qR4vT8wZ1bN5cF3jH6yD0sA4eU2W"
 findings = scan(f"export GH_TOKEN={tok}\n", file_path="demo.sh")
@@ -80,8 +80,8 @@ with tempfile.TemporaryDirectory() as td:
     assert [f.rule_id for f in sc.scan(f"y = {tok}")] == ["github-pat"]
 
 print(
-    f"Zero-dep wheel smoke passed: py-gitleaks v{gitleaks_py.__version__} "
-    f"({len(gitleaks_py.DEFAULT_CATALOG.rules)} rules, gitleaks baseline v{gitleaks_py.DEFAULT_CATALOG.gitleaks_version})"
+    f"Zero-dep wheel smoke passed: py-gitleaks v{py_gitleaks.__version__} "
+    f"({len(py_gitleaks.DEFAULT_CATALOG.rules)} rules, gitleaks baseline v{py_gitleaks.DEFAULT_CATALOG.gitleaks_version})"
 )
 PY
 

@@ -5,8 +5,8 @@ from __future__ import annotations
 from collections.abc import Sequence
 from dataclasses import dataclass
 
-from gitleaks_py.aho_corasick import AhoCorasick
-from gitleaks_py.types import (
+from py_gitleaks.aho_corasick import AhoCorasick
+from py_gitleaks.types import (
     AllowlistCondition,
     CompiledAllowlist,
     CompiledRegex,

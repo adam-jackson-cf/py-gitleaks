@@ -1,4 +1,4 @@
-"""Unit tests for gitleaks-py core primitives, allowlists, TOML loader, and file scanning."""
+"""Unit tests for py-gitleaks core primitives, allowlists, TOML loader, and file scanning."""
 
 from __future__ import annotations
 
@@ -9,7 +9,7 @@ from urllib.parse import quote
 
 import pytest
 
-from gitleaks_py import (
+from py_gitleaks import (
     DEFAULT_CATALOG,
     PYTHON_REGEX_ADAPTER,
     AhoCorasick,
@@ -33,8 +33,8 @@ from gitleaks_py import (
     shannon_entropy,
     translate_re2_to_python,
 )
-from gitleaks_py.allowlist import is_finding_allowed, is_path_allowed, prepare_allowlists
-from gitleaks_py.types import flags_to_re_int
+from py_gitleaks.allowlist import is_finding_allowed, is_path_allowed, prepare_allowlists
+from py_gitleaks.types import flags_to_re_int
 
 _SYN_GH_PAT = "ghp_" + "A1b2C3d4E5f6G7h8I9j0K1l2M3n4O5p6Q7r8"
 _SYN_AWS = "AKIA" + "Z7Q2M4N6P5R3X6T5"

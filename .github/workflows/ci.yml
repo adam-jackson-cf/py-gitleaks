@@ -85,9 +85,9 @@ jobs:
           uv pip install --python /tmp/smoke-wheel/bin/python --no-deps dist/py_gitleaks-*.whl
           /tmp/smoke-wheel/bin/py-gitleaks --version
           /tmp/smoke-wheel/bin/python -c '
-          import gitleaks_py
+          import py_gitleaks
           tok = "ghp_" + "K9mP2xL7qR4vT8wZ1bN5cF3jH6yD0sA4eU2W"
-          f = gitleaks_py.scan(f"GH={tok}\n")
+          f = py_gitleaks.scan(f"GH={tok}\n")
           assert len(f) == 1 and f[0].rule_id == "github-pat"
           '
 

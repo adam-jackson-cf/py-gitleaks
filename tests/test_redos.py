@@ -6,8 +6,8 @@ import re
 import time
 from pathlib import Path
 
-from gitleaks_py import DEFAULT_CATALOG, create_scanner, load_toml_config
-from gitleaks_py.types import flags_to_re_int
+from py_gitleaks import DEFAULT_CATALOG, create_scanner, load_toml_config
+from py_gitleaks.types import flags_to_re_int
 
 _ENAIBLE_CONFIG = Path("/Users/adamjackson/Projects/work/enaible-analyzers/src/enaible/config/security/gitleaks.toml")
 

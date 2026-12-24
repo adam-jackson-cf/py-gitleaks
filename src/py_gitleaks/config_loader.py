@@ -1,6 +1,6 @@
 """Runtime Gitleaks TOML configuration loader with ``[extend]`` support.
 
-Uses Python stdlib ``tomllib`` and shares ``gitleaks_py.re2_compat`` with the
+Uses Python stdlib ``tomllib`` and shares ``py_gitleaks.re2_compat`` with the
 build-time rule compiler so custom rules (such as Enaible's
 ``basic-auth-credentials`` and ``secret-keyword``) go through the exact same
 RE2 translation, ReDoS hardening, Aho-Corasick, entropy, and allowlist pipeline.
@@ -13,13 +13,13 @@ import tomllib
 from pathlib import Path
 from typing import Any
 
-from gitleaks_py.re2_compat import (
+from py_gitleaks.re2_compat import (
     apply_redos_hardening,
     hoist_leading_word_prefix,
     translate_re2_to_python,
 )
-from gitleaks_py.rules_generated import DEFAULT_CATALOG
-from gitleaks_py.types import (
+from py_gitleaks.rules_generated import DEFAULT_CATALOG
+from py_gitleaks.types import (
     AllowlistCondition,
     CompiledAllowlist,
     CompiledCatalog,

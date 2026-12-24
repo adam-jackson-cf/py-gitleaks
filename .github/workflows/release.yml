@@ -50,10 +50,10 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          VERSION="$(uv run python -c 'import gitleaks_py; print(gitleaks_py.__version__)')"
+          VERSION="$(uv run python -c 'import py_gitleaks; print(py_gitleaks.__version__)')"
           TAG="v${VERSION}"
           if [[ "${GITHUB_REF_TYPE}" == "tag" && "${GITHUB_REF_NAME}" != "${TAG}" ]]; then
-            echo "Git tag ${GITHUB_REF_NAME} does not match gitleaks_py.__version__ (${VERSION})" >&2
+            echo "Git tag ${GITHUB_REF_NAME} does not match py_gitleaks.__version__ (${VERSION})" >&2
             exit 1
           fi
           echo "version=${VERSION}" >> "$GITHUB_OUTPUT"

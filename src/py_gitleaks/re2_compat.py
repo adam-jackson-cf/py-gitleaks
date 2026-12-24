@@ -1,14 +1,14 @@
 """RE2-to-Python ``re`` translation and compile-time ReDoS hardening.
 
 Shared by both ``scripts/compile_rules.py`` (ahead-of-time catalog compilation)
-and ``gitleaks_py.config_loader`` (runtime TOML extension loading).
+and ``py_gitleaks.config_loader`` (runtime TOML extension loading).
 """
 
 from __future__ import annotations
 
 import re
 
-from gitleaks_py.types import CompiledPattern, flags_to_re_int
+from py_gitleaks.types import CompiledPattern, flags_to_re_int
 
 _CURL_MULTILINE_WILDCARD = r"(?:.*?|.*?(?:[\r\n]{1,2}.*?){1,5})"
 _CURL_MULTILINE_ALT = r"(?:.*|.*(?:[\r\n]{1,2}.*){1,5})"

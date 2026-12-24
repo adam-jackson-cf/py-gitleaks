@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Build-time compiler: translates vendored ``config/gitleaks.toml`` (MIT, v8.30.1)
-into zero-dependency Python 3.12+ source (``src/gitleaks_py/rules_generated.py``).
+into zero-dependency Python 3.12+ source (``src/py_gitleaks/rules_generated.py``).
 
 Usage:
     uv run python scripts/compile_rules.py
@@ -21,12 +21,12 @@ SRC_DIR = ROOT / "src"
 if str(SRC_DIR) not in sys.path:
     sys.path.insert(0, str(SRC_DIR))
 
-from gitleaks_py.re2_compat import (  # noqa: E402
+from py_gitleaks.re2_compat import (  # noqa: E402
     apply_redos_hardening,
     hoist_leading_word_prefix,
     translate_re2_to_python,
 )
-from gitleaks_py.types import (  # noqa: E402
+from py_gitleaks.types import (  # noqa: E402
     AllowlistCondition,
     CompiledAllowlist,
     CompiledCatalog,
@@ -37,7 +37,7 @@ from gitleaks_py.types import (  # noqa: E402
 
 GITLEAKS_VERSION = "8.30.1"
 CONFIG_PATH = ROOT / "config" / "gitleaks.toml"
-OUTPUT_PATH = SRC_DIR / "gitleaks_py" / "rules_generated.py"
+OUTPUT_PATH = SRC_DIR / "py_gitleaks" / "rules_generated.py"
 
 
 def compile_allowlist_dict(raw: dict[str, Any]) -> CompiledAllowlist:
@@ -212,7 +212,7 @@ def compile_catalog(config_path: Path = CONFIG_PATH) -> tuple[str, CompiledCatal
         "\n"
         "from __future__ import annotations\n"
         "\n"
-        "from gitleaks_py.types import (\n"
+        "from py_gitleaks.types import (\n"
         "    CompiledAllowlist,\n"
         "    CompiledCatalog,\n"
         "    CompiledPattern,\n"
@@ -250,7 +250,7 @@ def main(argv: list[str] | None = None) -> int:
         existing = OUTPUT_PATH.read_text(encoding="utf-8")
         if existing != code:
             print(
-                "src/gitleaks_py/rules_generated.py is out of date with config/gitleaks.toml; "
+                "src/py_gitleaks/rules_generated.py is out of date with config/gitleaks.toml; "
                 "run: uv run python scripts/compile_rules.py",
                 file=sys.stderr,
             )
@@ -266,7 +266,7 @@ def main(argv: list[str] | None = None) -> int:
     print(
         f"Compiled {len(catalog.rules)} Gitleaks v{GITLEAKS_VERSION} rules "
         f"({content_count} content, {len(path_only_ids)} path-only: "
-        f"{', '.join(path_only_ids) or 'none'}) -> src/gitleaks_py/rules_generated.py"
+        f"{', '.join(path_only_ids) or 'none'}) -> src/py_gitleaks/rules_generated.py"
     )
     return 0
 

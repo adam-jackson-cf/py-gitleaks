@@ -1,4 +1,4 @@
-"""Zero-dependency CLI entrypoint for ``py-gitleaks`` (``python -m gitleaks_py``)."""
+"""Zero-dependency CLI entrypoint for ``py-gitleaks`` (``python -m py_gitleaks``)."""
 
 from __future__ import annotations
 
@@ -9,10 +9,10 @@ from collections.abc import Sequence
 from pathlib import Path
 from typing import TextIO
 
-from gitleaks_py import __version__
-from gitleaks_py.engine import create_scanner
-from gitleaks_py.rules_generated import DEFAULT_CATALOG
-from gitleaks_py.types import Finding
+from py_gitleaks import __version__
+from py_gitleaks.engine import create_scanner
+from py_gitleaks.rules_generated import DEFAULT_CATALOG
+from py_gitleaks.types import Finding
 
 _DEFAULT_SKIP_DIRS = frozenset({
     ".git",

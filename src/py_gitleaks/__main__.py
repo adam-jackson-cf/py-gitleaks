@@ -1,8 +1,8 @@
-"""Support ``python -m gitleaks_py`` execution."""
+"""Support ``python -m py_gitleaks`` execution."""
 
 from __future__ import annotations
 
-from gitleaks_py.cli import main
+from py_gitleaks.cli import main
 
 if __name__ == "__main__":
     raise SystemExit(main())

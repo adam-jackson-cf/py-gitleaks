@@ -3,7 +3,6 @@
 Zero-dependency, Python 3.12+ port of Gitleaks (`v8.30.1`) secret detection and
 span-preserving redaction engine.
 
-> **PyPI distribution name:** `py-gitleaks` · **Python import name:** `gitleaks_py`
 
 - **222 compiled rules** (221 content rules + 1 path-only rule `pkcs12-file`) compiled from vendored `config/gitleaks.toml` (MIT licensed)
 - **Zero runtime dependencies** — pure Python stdlib (`re`, `math`, `base64`, `urllib.parse`, `tomllib`, `dataclasses`, `pathlib`)
@@ -13,7 +12,7 @@ span-preserving redaction engine.
 - **Bounded base64 & URL percent-decode pass** with exact `(start_offset, end_offset)` span mapping
 - **Compile-time ReDoS hardening** + leading-prefix hoisting (`<8 ms` worst-case on 100 KB adversarial inputs across all 221 rules; median `0.28 ms`)
 - **Pluggable `RegexAdapter` protocol** (defaults to stdlib `re` with ASCII word/digit semantics; compatible with drop-in `google-re2` adapters)
-- **CLI included** (`py-gitleaks` / `python -m gitleaks_py`) with `scan` and `redact` subcommands
+- **CLI included** (`py-gitleaks` / `python -m py_gitleaks`) with `scan` and `redact` subcommands
 - **Empirical differential parity verified** directly against the real `gitleaks v8.30.1` Go CLI binary (0 mismatches across 72 scenarios + real repository scans)
 
 ## Installation
@@ -28,7 +27,7 @@ uv add py-gitleaks
 
 ```python
 from pathlib import Path
-from gitleaks_py import (
+from py_gitleaks import (
     Finding,
     Scanner,
     ScannerConfig,
@@ -67,7 +66,7 @@ py-gitleaks scan ./src --config ./gitleaks.toml --json --report-path report.json
 cat deploy.log | py-gitleaks redact > deploy.clean.log
 
 # Also runnable via python -m
-python -m gitleaks_py --version
+python -m py_gitleaks --version
 ```
 
 ## Empirical Parity & Benchmark Summary
@@ -96,7 +95,7 @@ To replace the managed Go `gitleaks` binary and tempdir symlink staging in
    ```
 2. **Initialize a cached in-process scanner** in `SecretsAnalyzer.__init__`:
    ```python
-   from gitleaks_py import DEFAULT_CATALOG, __version__ as GITLEAKS_PY_VERSION, create_scanner
+   from py_gitleaks import DEFAULT_CATALOG, __version__ as PY_GITLEAKS_VERSION, create_scanner
 
    self._scanner = create_scanner(config_path=self._gitleaks_config_path)
    ```
@@ -107,7 +106,7 @@ To replace the managed Go `gitleaks` binary and tempdir symlink staging in
    def _provenance(self) -> dict[str, Any]:
        return {
            "tool": "py-gitleaks",
-           "version": GITLEAKS_PY_VERSION,
+           "version": PY_GITLEAKS_VERSION,
            "baseline": DEFAULT_CATALOG.gitleaks_version,
        }
    ```
@@ -146,18 +145,18 @@ with zero long-lived PyPI API tokens:
 2. **One-time GitHub setup:** Create GitHub repository environments named `pypi` (and optionally `testpypi`).
 3. **Cut a release:**
    ```bash
-   # Bump __version__ in src/gitleaks_py/__init__.py and update CHANGELOG.md
+   # Bump __version__ in src/py_gitleaks/__init__.py and update CHANGELOG.md
    git tag v0.1.0
    git push origin v0.1.0
    ```
-   Pushing `v*` validates the tag against `gitleaks_py.__version__`, runs all checks and
+   Pushing `v*` validates the tag against `py_gitleaks.__version__`, runs all checks and
    `twine check --strict`, builds the wheel + sdist + CycloneDX SBOM + SHA-256 checksums,
    publishes to PyPI via OIDC, and creates the GitHub Release automatically.
 
 ## Development & Quality Gates
 
 ```bash
-uv run python scripts/compile_rules.py          # Compile config/gitleaks.toml -> src/gitleaks_py/rules_generated.py
+uv run python scripts/compile_rules.py          # Compile config/gitleaks.toml -> src/py_gitleaks/rules_generated.py
 uv run python scripts/compile_rules.py --check  # Verify generated catalog matches config/gitleaks.toml
 bash checks/run.sh --tier edit                  # Fast edit loop (catalog check, ruff, mypy, unit + CLI + corpus tests)
 bash checks/run.sh --tier ci                    # Full CI gate (ReDoS fuzz, Go binary parity, twine check, wheel+sdist smoke)
