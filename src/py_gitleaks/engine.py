@@ -51,6 +51,7 @@ class _PreparedRule:
     allowlists: tuple[PreparedAllowlist, ...]
     leading_prefix_max: int = 0
     tags: tuple[str, ...] = ()
+    needs_line_allowlist: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -93,6 +94,7 @@ def _to_original(
 class _PassContext:
     file_path: str | None
     ignore_gitleaks_allow: bool
+    has_allow_marker: bool
     allowlist_regexes: Sequence[re.Pattern[str]]
     filter_finding: Callable[[Finding], bool] | None
     segments: tuple[_DecodedRange, ...]
@@ -236,6 +238,7 @@ class _DefaultScanner:
         "_decode_depth",
         "_filter_finding",
         "_global_allowlists",
+        "_global_needs_line_allowlist",
         "_ignore_gitleaks_allow",
         "_keyword_rule_table",
         "_max_input_chars",
@@ -266,6 +269,9 @@ class _DefaultScanner:
         self._allowlist_regexes = config.allowlist_regexes
         self._filter_finding = config.filter_finding
         self._global_allowlists = prepare_allowlists(catalog.global_allowlists, adapter)
+        self._global_needs_line_allowlist = any(
+            al.regexes and al.regex_target == "line" for al in self._global_allowlists
+        )
 
         prepared_rules: list[_PreparedRule] = []
         path_only_rules: list[_PreparedRule] = []
@@ -275,6 +281,7 @@ class _DefaultScanner:
         for raw in catalog.rules:
             if config.enable_rules and raw.id not in config.enable_rules:
                 continue
+            rule_allowlists = prepare_allowlists(raw.allowlists, adapter)
             compiled_rule = _PreparedRule(
                 id=raw.id,
                 description=raw.description,
@@ -286,9 +293,12 @@ class _DefaultScanner:
                 else None,
                 entropy=raw.entropy,
                 secret_group=raw.secret_group,
-                allowlists=prepare_allowlists(raw.allowlists, adapter),
+                allowlists=rule_allowlists,
                 leading_prefix_max=raw.leading_prefix_max,
                 tags=raw.tags,
+                needs_line_allowlist=any(
+                    al.regexes and al.regex_target == "line" for al in rule_allowlists
+                ),
             )
             if compiled_rule.regex is None:
                 if compiled_rule.path is not None:
@@ -373,6 +383,32 @@ class _DefaultScanner:
 
         matches = rule.regex.match_all(text)
         prev_end = 0
+        needs_line_for_allowlist = self._global_needs_line_allowlist or rule.needs_line_allowlist
+        orig_text = ctx.orig_text
+        orig_len = len(orig_text)
+        cached_line_start = -2
+        cached_line_end = -2
+        cached_line = ""
+        cached_has_allow = False
+
+        def _get_orig_line(f_start: int, f_end: int) -> tuple[str, bool]:
+            nonlocal cached_line_start, cached_line_end, cached_line, cached_has_allow
+            if cached_line_start <= f_start and f_end <= cached_line_end:
+                return cached_line, cached_has_allow
+            nl_start = orig_text.rfind("\n", 0, f_start)
+            nl_end = orig_text.find("\n", f_end)
+            line_val = orig_text[max(0, nl_start) : nl_end if nl_end >= 0 else None]
+            has_allow = ctx.has_allow_marker and (_GITLEAKS_ALLOW_MARKER in line_val)
+            # Cache only single-line spans so any later match inside [start, end] shares the exact line.
+            span_start = nl_start + 1
+            span_end = nl_end if nl_end >= 0 else orig_len
+            if "\n" not in orig_text[f_start:f_end]:
+                cached_line_start = span_start
+                cached_line_end = span_end
+                cached_line = line_val
+                cached_has_allow = has_allow
+            return line_val, has_allow
+
         for m in matches:
             trimmed, lead_trim = _trim_match_newlines(m.text)
             if not trimmed:
@@ -410,19 +446,6 @@ class _DefaultScanner:
                 kinds = frozenset()
                 meta_tags = ()
                 decoded_from = None
-            line_start = ctx.orig_text.rfind("\n", 0, final_start)
-            line_end = ctx.orig_text.find("\n", final_end)
-            line = ctx.orig_text[max(0, line_start):line_end if line_end >= 0 else None]
-            if not ctx.ignore_gitleaks_allow and _GITLEAKS_ALLOW_MARKER in line:
-                continue
-            if overlapping:
-                current_start = min(segment.decoded_start for segment in overlapping)
-                current_end = max(segment.decoded_end for segment in overlapping)
-                current_start = max(0, text.rfind("\n", 0, current_start + 1))
-                next_newline = text.find("\n", current_end)
-                current_line = text[current_start:next_newline if next_newline >= 0 else None]
-            else:
-                current_line = line
 
             secret, secret_start, secret_end = _extract_secret(
                 m, trimmed, start_offset, rule.secret_group
@@ -431,7 +454,27 @@ class _DefaultScanner:
             if rule.entropy > 0.0 and entropy <= rule.entropy:
                 continue
 
-            if is_finding_allowed(
+            line: str | None = None
+            if ctx.has_allow_marker:
+                line, has_allow = _get_orig_line(final_start, final_end)
+                if has_allow:
+                    continue
+
+            if needs_line_for_allowlist:
+                if overlapping:
+                    current_start = min(segment.decoded_start for segment in overlapping)
+                    current_end = max(segment.decoded_end for segment in overlapping)
+                    current_start = max(0, text.rfind("\n", 0, current_start + 1))
+                    next_newline = text.find("\n", current_end)
+                    current_line = text[current_start:next_newline if next_newline >= 0 else None]
+                else:
+                    if line is None:
+                        line, _ = _get_orig_line(final_start, final_end)
+                    current_line = line
+            else:
+                current_line = ""
+
+            if self._global_allowlists and is_finding_allowed(
                 file_path=ctx.file_path,
                 secret=secret,
                 match=trimmed,
@@ -439,7 +482,7 @@ class _DefaultScanner:
                 allowlists=self._global_allowlists,
             ):
                 continue
-            if is_finding_allowed(
+            if rule.allowlists and is_finding_allowed(
                 file_path=ctx.file_path,
                 secret=secret,
                 match=trimmed,
@@ -449,6 +492,9 @@ class _DefaultScanner:
                 continue
             if ctx.allowlist_regexes and _matches_custom_allowlist(secret, ctx.allowlist_regexes):
                 continue
+
+            if line is None:
+                line, _ = _get_orig_line(final_start, final_end)
 
             if not overlapping:
                 final_secret_start, final_secret_end = secret_start, secret_end
@@ -542,6 +588,7 @@ class _DefaultScanner:
             allowlist_regexes if allowlist_regexes is not None else self._allowlist_regexes
         )
 
+        has_allow_marker = (not eff_ignore_allow) and (_GITLEAKS_ALLOW_MARKER in bounded_text)
         orig_line_index = _LineIndex(bounded_text)
         self._scan_pass(
             bounded_text,
@@ -549,6 +596,7 @@ class _DefaultScanner:
             _PassContext(
                 file_path=file_path,
                 ignore_gitleaks_allow=eff_ignore_allow,
+                has_allow_marker=has_allow_marker,
                 allowlist_regexes=eff_allowlist_rx,
                 filter_finding=eff_filter,
                 segments=(),
@@ -596,6 +644,7 @@ class _DefaultScanner:
                 _PassContext(
                     file_path=file_path,
                     ignore_gitleaks_allow=eff_ignore_allow,
+                    has_allow_marker=has_allow_marker,
                     allowlist_regexes=eff_allowlist_rx,
                     filter_finding=eff_filter,
                     segments=predecessors,

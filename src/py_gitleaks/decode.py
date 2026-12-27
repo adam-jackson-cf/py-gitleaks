@@ -22,6 +22,8 @@ _ENCODING_RE = re.compile(
     r"|(?P<base64>[\w/+\-]{16,}={0,2})",
     re.ASCII,
 )
+_B64_SUPERSET_RE = re.compile(r"[\w/+\-]{16,}={0,2}", re.ASCII)
+_HEX_PREFIX_RE = re.compile(r"[0-9A-Fa-f]{32,}", re.ASCII)
 _ESCAPE_RE = re.compile(r"\\{1,2}[uU]([a-fA-F0-9]{4})", re.ASCII)
 _PERCENT_RE = re.compile(r"%([0-9A-Fa-f]{2})", re.ASCII)
 _LIKELY_BASE64_RE = re.compile(r"[0-9+/\-_]", re.ASCII)
@@ -117,12 +119,39 @@ def extract_decoded_segments(
     extracting another pass.
     """
     out: list[DecodedSegment] = []
-    matches = list(_ENCODING_RE.finditer(text))
     cache: dict[tuple[str, str], str | None] = {}
+    if "%" not in text and "U+" not in text and "\\u" not in text and "\\U" not in text:
+        # Fast path: single-class C fast-scan when percent/unicode escapes are absent.
+        for match in _B64_SUPERSET_RE.finditer(text):
+            token = match[0]
+            start = match.start()
+            if len(token) >= 32 and (hex_match := _HEX_PREFIX_RE.match(token)) is not None:
+                kind: DecodeKind = "hex"
+                token = hex_match[0]
+                end = start + len(token)
+            else:
+                kind = "base64"
+                end = match.end()
+                if token[-1] == "=" and _HEX_PREFIX_RE.match(text, end) is not None:
+                    continue
+            fast_key: tuple[str, str] = (kind, token)
+            if fast_key not in cache:
+                cache[fast_key] = (
+                    _try_decode_hex(token) if kind == "hex" else _try_decode_base64(token)
+                )
+            decoded = cache[fast_key]
+            if not decoded:
+                continue
+            if max_segments is not None and len(out) >= max_segments:
+                raise ValueError("decoded segment budget exceeded")
+            out.append(DecodedSegment(kind, decoded, start, end))
+        return out
+
+    matches = list(_ENCODING_RE.finditer(text))
     for index, match in enumerate(matches):
-        kind = match.lastgroup
-        assert kind is not None
-        precedence = _PRECEDENCE[kind]
+        group_kind = match.lastgroup
+        assert group_kind is not None
+        precedence = _PRECEDENCE[group_kind]
         # Upstream treats touching endpoints as overlapping, even though its
         # regexp produces non-overlapping half-open matches.
         if index and matches[index - 1].end() == match.start():
@@ -136,13 +165,13 @@ def extract_decoded_segments(
             if _PRECEDENCE[next_kind] > precedence:
                 continue
         token = match[0]
-        key = (kind, token)
+        key = (group_kind, token)
         if key not in cache:
-            if kind == "percent":
+            if group_kind == "percent":
                 cache[key] = _try_decode_percent(token)
-            elif kind == "unicode":
+            elif group_kind == "unicode":
                 cache[key] = _decode_unicode(token)
-            elif kind == "hex":
+            elif group_kind == "hex":
                 cache[key] = _try_decode_hex(token)
             else:
                 cache[key] = _try_decode_base64(token)
@@ -151,5 +180,5 @@ def extract_decoded_segments(
             continue
         if max_segments is not None and len(out) >= max_segments:
             raise ValueError("decoded segment budget exceeded")
-        out.append(DecodedSegment(cast(DecodeKind, kind), decoded, match.start(), match.end()))
+        out.append(DecodedSegment(cast(DecodeKind, group_kind), decoded, match.start(), match.end()))
     return out
