@@ -12,7 +12,7 @@ from py_gitleaks.types import CompiledPattern, flags_to_re_int
 
 _CURL_MULTILINE_WILDCARD = r"(?:.*?|.*?(?:[\r\n]{1,2}.*?){1,5})"
 _CURL_MULTILINE_ALT = r"(?:.*|.*(?:[\r\n]{1,2}.*){1,5})"
-_LINEAR_MULTILINE_BOUND = r"(?:[^\r\n]{0,512}(?:[\r\n]{1,2}[^\r\n]{0,512}){0,5})"
+_LINEAR_CURL_MARKER = "(?:)(?:)"
 
 _DUP_PREFIX_RE = re.compile(
     r"\[\\w\.-\]\{0,50\}\?\(\?:(?:\(\?[imsU-]+\))?\[\\w\.-\]\{0,50\}\?"
@@ -43,10 +43,14 @@ _POSIX_CLASSES: dict[str, str] = {
 def apply_redos_hardening(rule_id: str, pattern: str) -> str:
     """Apply compile-time ReDoS hardening for backtracking NFA regex engines."""
     out = _DUP_PREFIX_RE.sub(lambda _m: r"[\w.-]{0,100}?(?:", pattern)
-    if rule_id == "curl-auth-header":
-        out = out.replace(_CURL_MULTILINE_WILDCARD, _LINEAR_MULTILINE_BOUND)
-    elif rule_id == "curl-auth-user":
-        out = out.replace(_CURL_MULTILINE_ALT, _LINEAR_MULTILINE_BOUND)
+    if (
+        (rule_id == "curl-auth-header" and _CURL_MULTILINE_WILDCARD in out)
+        or (rule_id == "curl-auth-user" and _CURL_MULTILINE_ALT in out)
+    ):
+        # Keep the original regex language, captures, and greediness. The
+        # default adapter recognizes two empty noncapturing groups as its marker.
+        # Unlike regex comments, these groups are valid in both Python and RE2.
+        out = _LINEAR_CURL_MARKER + out
     return out
 
 

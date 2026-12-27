@@ -12,9 +12,9 @@ from collections.abc import Sequence
 class AhoCorasick:
     """Compiled Aho-Corasick automaton over string patterns."""
 
-    __slots__ = ("_fail", "_next", "_outputs", "pattern_count")
+    __slots__ = ("_ascii_dfa", "_fail", "_next", "_outputs", "pattern_count")
 
-    def __init__(self, patterns: Sequence[str]) -> None:
+    def __init__(self, patterns: Sequence[str], *, ascii_dfa: bool = False) -> None:
         next_table: list[dict[str, int]] = [{}]
         fail_table: list[int] = [0]
         outputs_mut: list[list[int]] = [[]]
@@ -36,6 +36,10 @@ class AhoCorasick:
                 state = nxt
             outputs_mut[state].append(pattern_id)
 
+        dense = ascii_dfa and all(pattern.isascii() for pattern in patterns)
+        row_by_state: dict[int, tuple[int, ...]] = {
+            0: tuple(next_table[0].get(chr(value), 0) for value in range(128))
+        } if dense else {}
         queue: deque[int] = deque()
         for child in next_table[0].values():
             fail_table[child] = 0
@@ -44,6 +48,11 @@ class AhoCorasick:
         while queue:
             curr = queue.popleft()
             curr_fail = fail_table[curr]
+            if dense:
+                row = list(row_by_state[curr_fail])
+                for char, target in next_table[curr].items():
+                    row[ord(char)] = target
+                row_by_state[curr] = tuple(row)
             for ch, child in next_table[curr].items():
                 queue.append(child)
                 fallback = curr_fail
@@ -55,6 +64,9 @@ class AhoCorasick:
                 if fail_outputs:
                     outputs_mut[child].extend(fail_outputs)
 
+        self._ascii_dfa: tuple[tuple[int, ...], ...] | None = (
+            tuple(row_by_state[state] for state in range(len(next_table))) if dense else None
+        )
         self._next: tuple[dict[str, int], ...] = tuple(next_table)
         self._fail: tuple[int, ...] = tuple(fail_table)
         self._outputs: tuple[tuple[int, ...], ...] = tuple(tuple(o) for o in outputs_mut)
@@ -64,19 +76,27 @@ class AhoCorasick:
         matched: set[int] = set()
         if self.pattern_count == 0 or not text:
             return matched
-        nodes_next = self._next
-        nodes_fail = self._fail
         nodes_out = self._outputs
         state = 0
+        if self._ascii_dfa is not None:
+            rows = self._ascii_dfa
+            # Non-ASCII UTF-8 bytes reset an ASCII-only automaton, exactly as
+            # non-ASCII codepoints do. The sparse path retains Unicode patterns.
+            for value in text.encode("utf-8", errors="surrogatepass"):
+                state = rows[state][value] if value < 128 else 0
+                if state and nodes_out[state]:
+                    matched.update(nodes_out[state])
+            return matched
+        nodes_next = self._next
+        nodes_fail = self._fail
         for ch in text:
             nxt = nodes_next[state].get(ch)
-            while nxt is None and state != 0:
+            while nxt is None and state:
                 state = nodes_fail[state]
                 nxt = nodes_next[state].get(ch)
             state = 0 if nxt is None else nxt
-            out = nodes_out[state]
-            if out:
-                matched.update(out)
+            if nodes_out[state]:
+                matched.update(nodes_out[state])
         return matched
 
     def contains_any(self, text: str) -> bool:

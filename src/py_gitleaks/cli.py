@@ -10,47 +10,13 @@ from pathlib import Path
 from typing import TextIO
 
 from py_gitleaks import __version__
-from py_gitleaks.engine import create_scanner
+from py_gitleaks.directory import (
+    create_directory_scanner,
+    filter_report_findings,
+    scan_paths,
+)
 from py_gitleaks.rules_generated import DEFAULT_CATALOG
 from py_gitleaks.types import Finding
-
-_DEFAULT_SKIP_DIRS = frozenset({
-    ".git",
-    ".hg",
-    ".svn",
-    ".venv",
-    "venv",
-    "__pycache__",
-    ".pytest_cache",
-    ".mypy_cache",
-    ".ruff_cache",
-    "node_modules",
-})
-
-
-def _collect_targets(paths: Sequence[str]) -> tuple[list[Path], Path | None]:
-    files: list[Path] = []
-    common_root: Path | None = None
-    if len(paths) == 1:
-        single = Path(paths[0])
-        if single.is_dir():
-            common_root = single.resolve()
-
-    for raw in paths:
-        target = Path(raw)
-        if target.is_file():
-            files.append(target)
-        elif target.is_dir():
-            for candidate in sorted(target.rglob("*")):
-                if not candidate.is_file():
-                    continue
-                if any(part in _DEFAULT_SKIP_DIRS for part in candidate.parts):
-                    continue
-                files.append(candidate)
-        else:
-            raise FileNotFoundError(f"Path not found: {raw}")
-
-    return files, common_root
 
 
 def _format_text_findings(findings: Sequence[Finding], *, redact: bool) -> str:
@@ -114,13 +80,29 @@ def _build_parser() -> argparse.ArgumentParser:
     scan_parser.add_argument(
         "--decode-depth",
         type=int,
-        default=1,
-        help="Encoded segment decode depth (0 disables base64/percent decoding; default: 1).",
+        default=5,
+        help="Encoded segment decode depth (0 disables base64/percent decoding; default: 5).",
     )
     scan_parser.add_argument(
         "--ignore-gitleaks-allow",
         action="store_true",
         help="Report findings even on lines containing 'gitleaks:allow'.",
+    )
+    scan_parser.add_argument(
+        "--enable-rule", action="append", default=[], metavar="ID",
+        help="Only enable these rule IDs (repeatable or comma-separated).",
+    )
+    scan_parser.add_argument(
+        "-b", "--baseline-path", type=Path, default=None,
+        help="Ignore unchanged findings from a Gitleaks JSON report.",
+    )
+    scan_parser.add_argument(
+        "--max-target-megabytes", type=int, default=0,
+        help="Skip files larger than this decimal MB size (0 means unlimited).",
+    )
+    scan_parser.add_argument(
+        "-i", "--gitleaks-ignore-path", type=Path, default=None,
+        help="Fingerprint ignore file or directory (default: source .gitleaksignore).",
     )
     scan_parser.add_argument(
         "--exit-code",
@@ -154,8 +136,8 @@ def _build_parser() -> argparse.ArgumentParser:
     redact_parser.add_argument(
         "--decode-depth",
         type=int,
-        default=1,
-        help="Encoded segment decode depth (default: 1).",
+        default=5,
+        help="Encoded segment decode depth (default: 5).",
     )
     redact_parser.add_argument(
         "--ignore-gitleaks-allow",
@@ -173,24 +155,29 @@ def _cmd_scan(
     stdout: TextIO,
     stderr: TextIO,
 ) -> int:
-    scanner = create_scanner(
+    paths: list[str] = list(args.paths)
+    if args.max_target_megabytes < 0:
+        raise ValueError("--max-target-megabytes must be non-negative")
+    scanner = create_directory_scanner(
+        paths[0] if paths and paths != ["-"] else None,
         config_path=args.config,
+        enable_rules=tuple(rule for arg in args.enable_rule for rule in arg.split(",") if rule),
         decode_depth=args.decode_depth,
         ignore_gitleaks_allow=args.ignore_gitleaks_allow,
     )
-
-    paths: list[str] = list(args.paths)
     findings: list[Finding]
     if not paths or paths == ["-"]:
-        content = stdin.read()
-        findings = scanner.scan(content, file_path="<stdin>", max_input_chars=0)
+        findings = filter_report_findings(
+            scanner.scan(stdin.read(), file_path="<stdin>", max_input_chars=0),
+            baseline_path=args.baseline_path,
+            gitleaks_ignore_path=args.gitleaks_ignore_path,
+        )
     else:
-        try:
-            file_paths, root = _collect_targets(paths)
-        except FileNotFoundError as exc:
-            print(f"error: {exc}", file=stderr)
-            return 2
-        findings = scanner.scan_files(file_paths, root=root)
+        findings = scan_paths(
+            paths, scanner=scanner, baseline_path=args.baseline_path,
+            max_target_megabytes=args.max_target_megabytes,
+            gitleaks_ignore_path=args.gitleaks_ignore_path,
+        )
 
     redact_output = not args.no_redact
     if args.as_json:
@@ -215,7 +202,8 @@ def _cmd_redact(
     stdout: TextIO,
     stderr: TextIO,
 ) -> int:
-    scanner = create_scanner(
+    scanner = create_directory_scanner(
+        None if args.path == "-" else args.path,
         config_path=args.config,
         decode_depth=args.decode_depth,
         ignore_gitleaks_allow=args.ignore_gitleaks_allow,
@@ -255,10 +243,14 @@ def main(
     out_stream = stdout if stdout is not None else sys.stdout
     err_stream = stderr if stderr is not None else sys.stderr
 
-    if args.command == "scan":
-        return _cmd_scan(args, stdin=in_stream, stdout=out_stream, stderr=err_stream)
-    if args.command == "redact":
-        return _cmd_redact(args, stdin=in_stream, stdout=out_stream, stderr=err_stream)
+    try:
+        if args.command == "scan":
+            return _cmd_scan(args, stdin=in_stream, stdout=out_stream, stderr=err_stream)
+        if args.command == "redact":
+            return _cmd_redact(args, stdin=in_stream, stdout=out_stream, stderr=err_stream)
+    except (OSError, ValueError) as exc:
+        print(f"error: {exc}", file=err_stream)
+        return 2
     parser.error(f"Unknown command: {args.command}")
 
 

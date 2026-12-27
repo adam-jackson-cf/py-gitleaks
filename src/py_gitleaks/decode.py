@@ -1,4 +1,4 @@
-"""Bounded base64 and URL percent-decoding pass for encoded secret detection."""
+"""Linear-size decoding passes matching Gitleaks 8.30.1's codec."""
 
 from __future__ import annotations
 
@@ -6,26 +6,33 @@ import base64
 import binascii
 import re
 from dataclasses import dataclass
-from urllib.parse import unquote
+from typing import cast
 
 from py_gitleaks.types import DecodeKind
 
-# Avoid O(N) lookbehind at every character; enforce boundary checks only on matched runs.
-_BASE64_RUN_RE = re.compile(r"[A-Za-z0-9+/_-]{24,4096}={0,2}", re.ASCII)
-_B64_BOUNDARY_CHARS = frozenset(
-    "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/_-="
+# Preserve upstream leftmost-match/branch precedence. In particular, percent
+# segments start at the first escape and end at the last escape on that line;
+# they do not include the surrounding URL/token. Starting at '%' rather than an
+# optional arbitrary prefix avoids retrying the whole line at every character.
+_ENCODING_RE = re.compile(
+    r"(?P<percent>%[0-9A-Fa-f]{2}(?:[^\n]*%[0-9A-Fa-f]{2})?)"
+    r"|(?P<unicode>(?:U\+[a-fA-F0-9]{4}(?:[ \t\n\f\r]|$))+"
+    r"|(?:\\{1,2}[uU][a-fA-F0-9]{4})+)"
+    r"|(?P<hex>[0-9A-Fa-f]{32,})"
+    r"|(?P<base64>[\w/+\-]{16,}={0,2})",
+    re.ASCII,
 )
-_B64_LEAD_CHARS = _B64_BOUNDARY_CHARS - {"="}
-_PERCENT_TOKEN_RE = re.compile(r"""[^\s"'`%]*%[0-9A-Fa-f]{2}[^\s"'`]*""", re.ASCII)
-_HEX_ONLY_RE = re.compile(r"^[0-9a-fA-F]+$", re.ASCII)
-_HAS_UPPER_RE = re.compile(r"[A-Z]", re.ASCII)
-_HAS_LOWER_RE = re.compile(r"[a-z]", re.ASCII)
-_PRINTABLE_BYTES = bytes(range(32, 127)) + b"\t\n\r"
+_ESCAPE_RE = re.compile(r"\\{1,2}[uU]([a-fA-F0-9]{4})", re.ASCII)
+_PERCENT_RE = re.compile(r"%([0-9A-Fa-f]{2})", re.ASCII)
+_LIKELY_BASE64_RE = re.compile(r"[0-9+/\-_]", re.ASCII)
+_DIGIT_RE = re.compile(r"[0-9]", re.ASCII)
+_PRINTABLE_BYTES = bytes(range(9, 127))
+_PRECEDENCE = {"percent": 4, "unicode": 3, "hex": 2, "base64": 1}
 
 
 @dataclass(frozen=True, slots=True)
 class DecodedSegment:
-    """Decoded text segment with exact character span in the original input."""
+    """Decoded text and its half-open character span in this pass's input."""
 
     kind: DecodeKind
     decoded: str
@@ -33,95 +40,116 @@ class DecodedSegment:
     orig_end: int
 
 
-def _is_mostly_printable_utf8(data: bytes) -> bool:
-    n = len(data)
-    if n < 8 or b"\x00" in data:
-        return False
-    non_printable = len(data.translate(None, _PRINTABLE_BYTES))
-    return (n - non_printable) / n >= 0.92
+def _decode_ascii(data: bytes) -> str | None:
+    if data.translate(None, _PRINTABLE_BYTES):
+        return None
+    return data.decode("ascii")
 
 
 def _try_decode_base64(token: str) -> str | None:
-    if _HEX_ONLY_RE.match(token):
+    if _LIKELY_BASE64_RE.search(token) is None:
         return None
-    if not _HAS_UPPER_RE.search(token) or not _HAS_LOWER_RE.search(token):
+    # Go tries StdEncoding (padding required), then RawURLEncoding (padding
+    # forbidden). Accepting padded URL-safe or unpadded standard '+'/'/' data
+    # would differ from the oracle.
+    decoded = None
+    if len(token) % 4 == 0:
+        try:
+            decoded = _decode_ascii(base64.b64decode(token, validate=True))
+        except (binascii.Error, ValueError):
+            decoded = None
+    if decoded is not None:
+        return decoded
+    if "=" in token or "+" in token or "/" in token:
         return None
-    std = token.replace("-", "+").replace("_", "/")
-    mod = len(std) % 4
-    if mod == 1:
-        return None
-    padded = std if mod == 0 else std + ("=" * (4 - mod))
     try:
-        raw = base64.b64decode(padded, validate=True)
+        return _decode_ascii(
+            base64.b64decode(token + "=" * (-len(token) % 4), altchars=b"-_", validate=True)
+        )
     except (binascii.Error, ValueError):
         return None
-    if not _is_mostly_printable_utf8(raw):
-        return None
-    try:
-        decoded = raw.decode("utf-8")
-    except UnicodeDecodeError:
-        return None
-    if len(decoded.strip()) < 8 or decoded == token:
-        return None
-    return decoded
 
 
-def _try_decode_percent(raw: str) -> str | None:
-    if "%" not in raw:
+def _try_decode_percent(token: str) -> str | None:
+    # Only escaped bytes must be printable ASCII; literal Unicode and malformed
+    # escapes inside the segment are retained verbatim, like upstream.
+    invalid = False
+
+    def replace(match: re.Match[str]) -> str:
+        nonlocal invalid
+        value = int(match[1], 16)
+        if not 9 <= value < 127:
+            invalid = True
+        return chr(value)
+
+    decoded = _PERCENT_RE.sub(replace, token)
+    return None if invalid else decoded
+
+
+def _try_decode_hex(token: str) -> str | None:
+    if len(token) % 2 or _DIGIT_RE.search(token) is None:
         return None
-    decoded = unquote(raw)
-    if decoded == raw or len(decoded) < 8:
-        return None
-    return decoded
+    return _decode_ascii(bytes.fromhex(token))
+
+
+def _unicode_rune(value: int) -> str:
+    # Go's conversion of a surrogate rune to UTF-8 yields RuneError, not a
+    # surrogate pair or a Python string containing an unencodable surrogate.
+    return "\ufffd" if 0xD800 <= value <= 0xDFFF else chr(value)
+
+
+def _decode_unicode(token: str) -> str:
+    if token.startswith("U+"):
+        return "".join(_unicode_rune(int(cp[2:], 16)) for cp in token.split())
+    return "".join(_unicode_rune(int(m[1], 16)) for m in _ESCAPE_RE.finditer(token))
 
 
 def extract_decoded_segments(
     text: str,
     *,
-    max_segments: int = 64,
+    max_segments: int | None = None,
 ) -> list[DecodedSegment]:
-    """Extract bounded base64 and percent-decoded segments with original spans."""
-    text_len = len(text)
-    if text_len < 16 or max_segments <= 0:
-        return []
+    """Extract one in-place decoding pass, without token-size/count truncation.
+
+    Work and output are bounded by the input size. An explicit segment budget
+    raises instead of returning an incomplete scan. Recursive depth is managed
+    by the caller, which must replace these segments in the full input before
+    extracting another pass.
+    """
     out: list[DecodedSegment] = []
-
-    for m in _BASE64_RUN_RE.finditer(text):
-        if len(out) >= max_segments:
-            break
-        start, end = m.span()
-        if start > 0 and text[start - 1] in _B64_LEAD_CHARS:
-            continue
-        if end < text_len and text[end] in _B64_BOUNDARY_CHARS:
-            continue
-        token = m.group(0)
-        decoded = _try_decode_base64(token)
-        if decoded is not None:
-            out.append(
-                DecodedSegment(
-                    kind="base64",
-                    decoded=decoded,
-                    orig_start=start,
-                    orig_end=end,
-                )
-            )
-
-    if "%" in text and len(out) < max_segments:
-        for m in _PERCENT_TOKEN_RE.finditer(text):
-            if len(out) >= max_segments:
-                break
-            raw = m.group(0)
-            if len(raw) > 4096:
+    matches = list(_ENCODING_RE.finditer(text))
+    cache: dict[tuple[str, str], str | None] = {}
+    for index, match in enumerate(matches):
+        kind = match.lastgroup
+        assert kind is not None
+        precedence = _PRECEDENCE[kind]
+        # Upstream treats touching endpoints as overlapping, even though its
+        # regexp produces non-overlapping half-open matches.
+        if index and matches[index - 1].end() == match.start():
+            previous_kind = matches[index - 1].lastgroup
+            assert previous_kind is not None
+            if _PRECEDENCE[previous_kind] > precedence:
                 continue
-            decoded = _try_decode_percent(raw)
-            if decoded is not None:
-                out.append(
-                    DecodedSegment(
-                        kind="percent",
-                        decoded=decoded,
-                        orig_start=m.start(),
-                        orig_end=m.end(),
-                    )
-                )
-
+        if index + 1 < len(matches) and match.end() == matches[index + 1].start():
+            next_kind = matches[index + 1].lastgroup
+            assert next_kind is not None
+            if _PRECEDENCE[next_kind] > precedence:
+                continue
+        token = match[0]
+        key = (kind, token)
+        if key not in cache:
+            if kind == "percent":
+                cache[key] = _try_decode_percent(token)
+            elif kind == "unicode":
+                cache[key] = _decode_unicode(token)
+            elif kind == "hex":
+                cache[key] = _try_decode_hex(token)
+            else:
+                cache[key] = _try_decode_base64(token)
+        decoded = cache[key]
+        if not decoded:
+            continue
+        if max_segments is not None and len(out) >= max_segments:
+            raise ValueError("decoded segment budget exceeded")
+        out.append(DecodedSegment(cast(DecodeKind, kind), decoded, match.start(), match.end()))
     return out

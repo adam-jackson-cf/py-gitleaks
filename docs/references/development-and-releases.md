@@ -9,7 +9,7 @@ Provides the repeatable local validation and release steps for maintaining rule-
 ## Preconditions
 
 - Python `>=3.12` and `uv` installed locally (`pyproject.toml`).
-- Optional: local `gitleaks` `v8.30.1` binary on `PATH` (or `GITLEAKS_BIN`) to run the Go binary differential parity tests in `tests/test_gitleaks_parity.py`.
+- Local `gitleaks` `v8.30.1` on `PATH` for complete differential verification; `GITLEAKS_BIN` overrides the binary in the report and decoding suites. Without the oracle, live parity tests skip.
 - For PyPI releases: Pending/Active GitHub OIDC Trusted Publisher registered on PyPI for `adam-jackson-cf/py-gitleaks` (`release.yml`, environment `pypi`).
 
 ## Steps
@@ -32,8 +32,8 @@ Provides the repeatable local validation and release steps for maintaining rule-
    ```
 5. Cut a release by updating `__version__` in `src/py_gitleaks/__init__.py` and `CHANGELOG.md`, committing to `main`, and pushing a matching `v*` tag:
    ```bash
-   git tag v0.1.0
-   git push origin v0.1.0
+   git tag v0.2.0
+   git push origin v0.2.0
    ```
    `.github/workflows/release.yml` verifies that the tag matches `py_gitleaks.__version__`, runs all checks and `twine check --strict`, builds the wheel, sdist, CycloneDX SBOM, and SHA-256 checksums, publishes to PyPI via OIDC (`uv publish --trusted-publishing always`), and creates the GitHub Release.
 

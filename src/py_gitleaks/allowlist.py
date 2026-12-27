@@ -24,6 +24,7 @@ class PreparedAllowlist:
     paths: tuple[CompiledRegex, ...]
     regexes: tuple[CompiledRegex, ...]
     stopword_trie: AhoCorasick | None
+    commits: tuple[str, ...] = ()
 
 
 def prepare_allowlists(
@@ -42,6 +43,7 @@ def prepare_allowlists(
                 paths=tuple(adapter.compile(p.source, p.flags) for p in item.paths),
                 regexes=tuple(adapter.compile(r.source, r.flags) for r in item.regexes),
                 stopword_trie=AhoCorasick(item.stopwords) if item.stopwords else None,
+                commits=item.commits,
             )
         )
     return tuple(prepared)
@@ -49,6 +51,20 @@ def prepare_allowlists(
 
 def _any_match(regexes: tuple[CompiledRegex, ...], value: str) -> bool:
     return any(regex.test(value) for regex in regexes)
+
+
+def is_directory_path_allowed(
+    file_path: str | None,
+    allowlists: Sequence[PreparedAllowlist],
+) -> bool:
+    """Match the directory source's unconditional global path prefilter.
+
+    Gitleaks' file walker prunes global paths before the detector evaluates
+    conditions. Rule allowlists and content scans instead use ``is_path_allowed``.
+    """
+    if not file_path:
+        return False
+    return any(_any_match(al.paths, file_path) for al in allowlists)
 
 
 def is_path_allowed(
@@ -65,8 +81,8 @@ def is_path_allowed(
     for al in allowlists:
         if not al.paths:
             continue
-        has_content_checks = bool(al.regexes) or al.stopword_trie is not None
-        if al.condition == "AND" and has_content_checks:
+        has_other_checks = bool(al.commits or al.regexes) or al.stopword_trie is not None
+        if al.condition == "AND" and has_other_checks:
             continue
         if _any_match(al.paths, file_path):
             return True
@@ -88,6 +104,9 @@ def is_finding_allowed(
 
     for al in allowlists:
         checks: list[bool] = []
+        if al.commits:
+            # Directory/content scans have no commit to satisfy this criterion.
+            checks.append(False)
         if al.paths:
             checks.append(bool(file_path and _any_match(al.paths, file_path)))
         if al.regexes:
@@ -97,7 +116,7 @@ def is_finding_allowed(
                 target = match
             else:
                 target = secret
-            checks.append(_any_match(al.regexes, target))
+            checks.append(bool(target) and _any_match(al.regexes, target))
         if al.stopword_trie is not None:
             if lower_secret is None:
                 lower_secret = secret.lower()

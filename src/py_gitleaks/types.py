@@ -19,7 +19,7 @@ ExposureKind = Literal[
 
 AllowlistCondition = Literal["AND", "OR"]
 RegexTarget = Literal["secret", "match", "line"]
-DecodeKind = Literal["base64", "percent"]
+DecodeKind = Literal["base64", "percent", "hex", "unicode"]
 
 
 @dataclass(frozen=True, slots=True)
@@ -39,6 +39,8 @@ class CompiledAllowlist:
     paths: tuple[CompiledPattern, ...] = ()
     regexes: tuple[CompiledPattern, ...] = ()
     stopwords: tuple[str, ...] = ()
+    commits: tuple[str, ...] = ()
+    target_rules: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -54,6 +56,7 @@ class CompiledRule:
     keywords: tuple[str, ...] = ()
     allowlists: tuple[CompiledAllowlist, ...] = ()
     leading_prefix_max: int = 0
+    tags: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -64,6 +67,7 @@ class CompiledCatalog:
     config_sha256: str
     global_allowlists: tuple[CompiledAllowlist, ...]
     rules: tuple[CompiledRule, ...]
+    config_path: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -120,6 +124,7 @@ class Finding:
     fingerprint: str
     exposure_kind: ExposureKind
     decoded_from: DecodeKind | None = None
+    tags: tuple[str, ...] = ()
 
     def to_gitleaks_dict(self, *, redact: bool = True) -> dict[str, Any]:
         """Serialize to a Gitleaks JSON report item (redacted by default)."""
@@ -146,6 +151,7 @@ class Finding:
             "File": self.file_path or "",
             "Entropy": self.entropy,
             "Fingerprint": self.fingerprint,
+            "Tags": list(self.tags),
         }
 
 
@@ -165,8 +171,9 @@ class ScannerConfig:
     catalog: CompiledCatalog | None = None
     config_path: Path | str | None = None
     regex_adapter: RegexAdapter | None = None
-    decode_depth: int = 1
-    max_input_chars: int = 256_000
+    decode_depth: int = 5
+    max_input_chars: int = 0
+    enable_rules: tuple[str, ...] = ()
     ignore_gitleaks_allow: bool = False
     allowlist_regexes: tuple[re.Pattern[str], ...] = field(default_factory=tuple)
     filter_finding: Callable[[Finding], bool] | None = None
@@ -178,6 +185,18 @@ class Scanner(Protocol):
 
     @property
     def catalog(self) -> CompiledCatalog: ...
+
+    def scan_dir(
+        self,
+        path: str | Path,
+        *,
+        enable_rules: Sequence[str] = (),
+        baseline_path: str | Path | None = None,
+        gitleaks_ignore_path: str | Path | None = None,
+        max_target_megabytes: float = 0,
+        decode_depth: int | None = None,
+        ignore_gitleaks_allow: bool | None = None,
+    ) -> list[Finding]: ...
 
     def scan(
         self,
@@ -304,6 +323,10 @@ class PythonRegexAdapter:
     """Default zero-dependency Python stdlib ``re`` adapter (ASCII word/digit semantics)."""
 
     def compile(self, source: str, flags: str = "") -> CompiledRegex:
+        if source.startswith("(?:)(?:)"):
+            from py_gitleaks._linear_regex import LinearCurlRegex
+
+            return LinearCurlRegex(source, flags)
         return _PythonCompiledRegex(re.compile(source, flags_to_re_int(flags)))
 
 

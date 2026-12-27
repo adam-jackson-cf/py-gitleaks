@@ -64,10 +64,11 @@ jobs:
           tar -xzf /tmp/gitleaks.tar.gz -C /tmp gitleaks
           chmod +x /tmp/gitleaks
           /tmp/gitleaks version
+          echo "/tmp" >> "$GITHUB_PATH"
       - name: Run differential parity against real Gitleaks v8.30.1
         env:
           GITLEAKS_BIN: /tmp/gitleaks
-        run: uv run pytest -v tests/test_gitleaks_parity.py -k "not enaible"
+        run: uv run pytest -v tests/test_gitleaks_parity.py tests/test_config_parity.py tests/test_decode_parity.py tests/test_directory.py tests/test_redos.py -k "not enaible"
 
   build-and-verify:
     runs-on: ubuntu-latest

@@ -19,7 +19,6 @@ from py_gitleaks import (
     CompiledRegex,
     CompiledRule,
     ScannerConfig,
-    apply_redos_hardening,
     create_scanner,
     exposure_kind_for_rule,
     extract_decoded_segments,
@@ -56,6 +55,18 @@ def test_aho_corasick_finds_all_overlapping_unique_keywords() -> None:
     assert AhoCorasick([]).contains_any("anything") is False
 
 
+@pytest.mark.parametrize("ascii_dfa", [False, True])
+def test_keyword_transitions_preserve_overlaps_and_unicode(ascii_dfa: bool) -> None:
+    automaton = AhoCorasick(["he", "she", "hers", "his"], ascii_dfa=ascii_dfa)
+    for _ in range(3):
+        assert automaton.match_all_unique("ushers é his") == {0, 1, 2, 3}
+        assert automaton.match_all_unique("noise \u2603") == set()
+        assert automaton.contains_any("ushers") is True
+        assert automaton.contains_any("noise \u2603") is False
+    unicode_patterns = AhoCorasick(["é", "his"], ascii_dfa=ascii_dfa)
+    assert unicode_patterns.match_all_unique("é his") == {0, 1}
+
+
 def test_shannon_entropy_matches_analytical_values() -> None:
     assert shannon_entropy("") == 0.0
     assert shannon_entropy("aaaaaaaaaa") == 0.0
@@ -88,11 +99,6 @@ def test_translate_re2_to_python_handles_flags_posix_named_groups_and_anchors() 
     m = named_re.search("ABC/xY")
     assert m is not None and m.group("secret") == "ABC/xY"
 
-    hardened = apply_redos_hardening(
-        "curl-auth-header",
-        r"\bcurl\b(?:.*?|.*?(?:[\r\n]{1,2}.*?){1,5})-H",
-    )
-    assert r"[^\r\n]{0,512}" in hardened
 
 
 def test_allowlist_or_and_paths_regex_target_and_stopwords() -> None:
@@ -173,7 +179,13 @@ def test_extract_decoded_segments_base64_and_percent() -> None:
 
     pct = quote(f"token={_SYN_GH_PAT}", safe="")
     pct_segs = extract_decoded_segments(f"https://example.test/?q={pct}")
-    assert any(s.kind == "percent" and _SYN_GH_PAT in s.decoded for s in pct_segs)
+    # Upstream decodes only the escaped range, not the entire surrounding URL.
+    reconstructed = f"https://example.test/?q={pct}"
+    for segment in reversed(pct_segs):
+        reconstructed = (
+            reconstructed[:segment.orig_start] + segment.decoded + reconstructed[segment.orig_end:]
+        )
+    assert reconstructed == f"https://example.test/?q=token={_SYN_GH_PAT}"
 
 
 def test_redact_preserves_syntax_and_handles_base64_and_callable() -> None:
@@ -209,8 +221,8 @@ def test_finding_fields_crlf_multiline_and_redacted_serialization() -> None:
     gh = by_rule["github-pat"]
     assert gh.start_line == 2
     assert gh.end_line == 2
-    assert gh.start_column == 11
-    assert gh.end_column == 50
+    assert gh.start_column == 12
+    assert gh.end_column == 51
     assert gh.secret == _SYN_GH_PAT
     assert gh.file_path == "src/demo.sh"
     assert gh.fingerprint == "src/demo.sh:github-pat:2"
@@ -353,6 +365,16 @@ def test_scan_file_and_scan_files_binary_and_path_only(tmp_path: Path) -> None:
     }
 
 
+def test_text_size_limits_never_silently_drop_late_secrets() -> None:
+    scanner = create_scanner(enable_rules=("github-pat",))
+    text = " " * 260_000 + _SYN_GH_PAT
+    findings = scanner.scan(text)
+    assert [(f.secret, f.secret_start) for f in findings] == [(_SYN_GH_PAT, 260_000)]
+    with pytest.raises(ValueError, match="max_input_chars"):
+        scanner.scan(text, max_input_chars=256_000)
+    assert scanner.scan(text, max_input_chars=len(text))[0].secret == _SYN_GH_PAT
+
+
 def test_exposure_kind_for_rule() -> None:
     assert exposure_kind_for_rule("private-key") == "pem_key"
     assert exposure_kind_for_rule("jwt") == "jwt"
@@ -383,3 +405,20 @@ def test_custom_catalog_empty_rules_safe() -> None:
     )
     scanner = create_scanner(catalog=empty)
     assert [f.rule_id for f in scanner.scan("x = RAW_SECRET_12345678")] == ["no-kw-rule"]
+
+
+def test_top_level_scan_uses_default_catalog_regardless_of_cwd_config(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import py_gitleaks.engine as engine_mod
+
+    (tmp_path / ".gitleaks.toml").write_text(
+        '[[rules]]\nid="cwd-only"\nregex="CWD_ONLY_TOKEN_[0-9]+"\n',
+        encoding="utf-8",
+    )
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(engine_mod, "_default_scanner", None)
+
+    assert [f.rule_id for f in scan(f"GH={_SYN_GH_PAT}")] == ["github-pat"]
+    assert scan("CWD_ONLY_TOKEN_123456") == []
+    assert [f.rule_id for f in create_scanner().scan("CWD_ONLY_TOKEN_123456")] == ["cwd-only"]

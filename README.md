@@ -50,7 +50,7 @@ py-gitleaks scan ./src --config ./gitleaks.toml --json
 
 `py-gitleaks` is a pure-Python port of Gitleaks' secret-detection and redaction engine. It removes the need to download platform-specific Go binaries or spawn subprocesses while preserving parity with Gitleaks `v8.30.1`.
 
-- **Compiled detection engine (`src/py_gitleaks/engine.py`)**: Evaluates 222 upstream rules (221 content rules plus the path-only `pkcs12-file` rule) with O(n) keyword prefiltering, entropy gating, inline `gitleaks:allow` suppression, binary-file skipping, and bounded base64/percent decoding.
+- **Compiled detection engine (`src/py_gitleaks/engine.py`)**: Evaluates 222 upstream rules (221 content rules plus the path-only `pkcs12-file` rule) with O(n) keyword prefiltering, entropy gating, inline `gitleaks:allow` suppression, binary-file skipping, and recursive base64/percent/hex/Unicode decoding.
 - **Custom TOML configuration (`src/py_gitleaks/config_loader.py`)**: Loads standard Gitleaks TOML files via stdlib `tomllib`, supporting `[extend] useDefault = true`, `path`, `disabledRules`, custom `[[rules]]`, and custom allowlists.
 - **CLI entrypoint (`src/py_gitleaks/cli.py`)**: Exposes `py-gitleaks` (and `python -m py_gitleaks`) with `scan` and `redact` subcommands emitting Gitleaks-compatible redacted JSON by default.
 

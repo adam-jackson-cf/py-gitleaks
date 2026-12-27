@@ -5,6 +5,22 @@ All notable changes to `py-gitleaks` will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.2.0] - 2026-12-27
+
+### Added
+- Public `scan_dir()` and scanner directory methods with nested `.gitignore` rules, fingerprint ignores, baseline reports, rule selection, and explicit decimal-megabyte file limits.
+- Configuration discovery: explicit path, `GITLEAKS_CONFIG`, `GITLEAKS_CONFIG_TOML`, source `.gitleaks.toml`, then built-in rules.
+- Recursive base64, percent, hex, and Unicode decoding up to the selected depth (default five passes).
+- Portable live Gitleaks `8.30.1` oracle coverage for allowlist conditions and targets, inherited rule overrides, decoding, secret groups, baseline/ignore handling, and custom bearer/connection-string rules.
+
+### Fixed
+- Partial rule overrides preserve inherited detection fields and append keywords, tags, and allowlists.
+- `targetRules` scopes global allowlists; commit criteria remain part of `AND` conditions; minimum-version syntax is validated.
+- Reports preserve upstream match coordinates, decoded metadata, and generic-rule precedence.
+- Text scans no longer silently stop at 256,000 characters; explicit character limits raise instead of returning incomplete results.
+- Minified-line decoding no longer retries a whole percent-encoded line at every character.
+- Oracle assertions reject extra findings and compare report fields and multiplicity, with a float32 entropy tolerance.
+
 ## [0.1.0] - 2026-12-24
 
 ### Added

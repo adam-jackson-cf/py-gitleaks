@@ -5,17 +5,17 @@ from __future__ import annotations
 import bisect
 import re
 from collections.abc import Callable, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 from py_gitleaks.aho_corasick import AhoCorasick
 from py_gitleaks.allowlist import (
     PreparedAllowlist,
+    is_directory_path_allowed,
     is_finding_allowed,
     is_path_allowed,
     prepare_allowlists,
 )
-from py_gitleaks.config_loader import load_toml_config
 from py_gitleaks.decode import extract_decoded_segments
 from py_gitleaks.entropy import shannon_entropy
 from py_gitleaks.rules_generated import DEFAULT_CATALOG
@@ -50,6 +50,43 @@ class _PreparedRule:
     secret_group: int
     allowlists: tuple[PreparedAllowlist, ...]
     leading_prefix_max: int = 0
+    tags: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True, slots=True)
+class _DecodedRange:
+    encoded_start: int
+    encoded_end: int
+    decoded_start: int
+    decoded_end: int
+    original: tuple[int, int]
+    kinds: frozenset[DecodeKind]
+    predecessors: tuple[_DecodedRange, ...]
+
+
+def _overlaps(segment: _DecodedRange, start: int, end: int) -> bool:
+    return segment.decoded_start <= end and segment.decoded_end >= start
+
+
+def _to_original(
+    segments: tuple[_DecodedRange, ...], start: int, end: int
+) -> tuple[int, int]:
+    mapped: tuple[int, int] | None = None
+    for segment in segments:
+        if not _overlaps(segment, start, end):
+            continue
+        if segment.decoded_start <= start and end <= segment.decoded_end:
+            return segment.original
+        candidate = (
+            segment.encoded_start + min(start - segment.decoded_start, 0),
+            segment.encoded_end + max(end - segment.decoded_end, 0),
+        )
+        mapped = candidate if mapped is None else (
+            min(mapped[0], candidate[0]), max(mapped[1], candidate[1])
+        )
+    if mapped is None:
+        return start, end
+    return _to_original(segments[0].predecessors, *mapped)
 
 
 @dataclass(frozen=True, slots=True)
@@ -58,19 +95,19 @@ class _PassContext:
     ignore_gitleaks_allow: bool
     allowlist_regexes: Sequence[re.Pattern[str]]
     filter_finding: Callable[[Finding], bool] | None
-    decoded_from: DecodeKind | None
-    orig_span: tuple[int, int] | None
-    orig_line: str | None
+    segments: tuple[_DecodedRange, ...]
+    depth: int
     orig_text: str
 
 
 class _LineIndex:
     """Lazy newline offset index for O(log L) line/column lookups."""
 
-    __slots__ = ("_starts", "_text")
+    __slots__ = ("_ascii", "_starts", "_text")
 
     def __init__(self, text: str) -> None:
         self._text = text
+        self._ascii = text.isascii()
         self._starts: list[int] | None = None
 
     def _ensure(self) -> list[int]:
@@ -83,40 +120,35 @@ class _LineIndex:
             self._starts = starts
         return self._starts
 
-    def line_col(self, offset: int) -> tuple[int, int]:
-        """Return 1-indexed ``(line, column)`` for character ``offset``."""
-        starts = self._ensure()
-        idx = bisect.bisect_right(starts, offset) - 1
-        if idx < 0:
-            idx = 0
-        return idx + 1, (offset - starts[idx]) + 1
-
     def span_line_cols(self, start_offset: int, end_offset: int) -> tuple[int, int, int, int]:
         """Return 1-indexed ``(start_line, end_line, start_col, end_col)``."""
-        start_line, start_col = self.line_col(start_offset)
-        last_offset = max(start_offset, end_offset - 1)
-        end_line, end_col = self.line_col(last_offset)
-        return start_line, end_line, start_col, end_col
-
-    def line_text_at(self, offset: int) -> str:
-        """Return the single line containing ``offset`` (without trailing CR/LF)."""
+        # Gitleaks columns count UTF-8 bytes from the preceding newline itself.
         starts = self._ensure()
-        idx = bisect.bisect_right(starts, offset) - 1
-        if idx < 0:
-            idx = 0
-        line_start = starts[idx]
-        line_end = starts[idx + 1] - 1 if idx + 1 < len(starts) else len(self._text)
-        if line_end > line_start and self._text[line_end - 1] == "\r":
-            line_end -= 1
-        return self._text[line_start:line_end]
+        start_idx = bisect.bisect_right(starts, start_offset + 1) - 1
+        start_idx = max(0, start_idx)
+        previous = starts[start_idx] - 1 if start_idx else 0
+        end_idx = bisect.bisect_left(starts, end_offset + 1) - 1
+        end_idx = max(0, end_idx)
+        end_previous = starts[end_idx] - 1 if end_idx else 0
+        if self._ascii:
+            start_col = start_offset - previous + 1
+            end_col = end_offset - end_previous
+        else:
+            start_col = len(self._text[previous:start_offset].encode("utf-8")) + 1
+            end_col = len(self._text[end_previous:end_offset].encode("utf-8"))
+        # Upstream leaves the end column unset when a multiline match extends
+        # beyond the final newline but starts on an earlier line.
+        if len(starts) > 1 and start_idx < len(starts) - 1 and end_offset > starts[-1] - 1:
+            end_idx, end_col = start_idx, 0
+        return start_idx + 1, end_idx + 1, start_col, end_col
 
 
 def _trim_match_newlines(raw: str) -> tuple[str, int]:
     start = 0
     end = len(raw)
-    while start < end and raw[start] in ("\n", "\r"):
+    while start < end and raw[start] == "\n":
         start += 1
-    while end > start and raw[end - 1] in ("\n", "\r"):
+    while end > start and raw[end - 1] == "\n":
         end -= 1
     return raw[start:end], start
 
@@ -160,38 +192,21 @@ def _extract_secret(
     return secret, secret_start, secret_start + len(secret)
 
 
-def _rule_priority(finding: Finding) -> int:
-    if finding.rule_id == "generic-api-key":
-        return 1
-    return 2
-
-
 def _deduplicate_findings(findings: list[Finding]) -> list[Finding]:
-    if len(findings) <= 1:
-        return list(findings)
-    ordered = sorted(
-        findings,
-        key=lambda f: (
-            f.secret_start,
-            -_rule_priority(f),
-            -(f.secret_end - f.secret_start),
-            f.rule_id,
-        ),
-    )
-    kept: list[Finding] = []
-    for curr in ordered:
-        is_dup = any(
-            prev.secret_start == curr.secret_start
-            and prev.secret_end == curr.secret_end
-            and (
-                prev.rule_id == curr.rule_id
-                or _rule_priority(prev) > _rule_priority(curr)
-            )
-            for prev in kept
+    """Apply upstream generic-rule precedence without discarding decode passes."""
+    specific_by_line: dict[int, list[str]] = {}
+    for finding in findings:
+        if "generic" not in finding.rule_id.lower():
+            specific_by_line.setdefault(finding.start_line, []).append(finding.secret)
+    return [
+        finding
+        for finding in findings
+        if "generic" not in finding.rule_id.lower()
+        or not any(
+            finding.secret in secret
+            for secret in specific_by_line.get(finding.start_line, ())
         )
-        if not is_dup:
-            kept.append(curr)
-    return kept
+    ]
 
 
 def _matches_custom_allowlist(
@@ -217,6 +232,7 @@ class _DefaultScanner:
         "_allowlist_regexes",
         "_always_run_indices",
         "_catalog",
+        "_config",
         "_decode_depth",
         "_filter_finding",
         "_global_allowlists",
@@ -229,12 +245,15 @@ class _DefaultScanner:
     )
 
     def __init__(self, config: ScannerConfig) -> None:
-        if config.catalog is not None:
-            catalog = config.catalog
-        elif config.config_path is not None:
-            catalog = load_toml_config(config.config_path)
-        else:
-            catalog = DEFAULT_CATALOG
+        from py_gitleaks.directory import resolve_catalog
+
+        catalog = config.catalog if config.catalog is not None else resolve_catalog(
+            config_path=config.config_path
+        )
+        self._config = replace(config, catalog=catalog)
+        unknown_rules = set(config.enable_rules) - {rule.id for rule in catalog.rules}
+        if unknown_rules:
+            raise ValueError(f"Unknown rule IDs: {', '.join(sorted(unknown_rules))}")
 
         adapter: RegexAdapter = (
             config.regex_adapter if config.regex_adapter is not None else PYTHON_REGEX_ADAPTER
@@ -254,6 +273,8 @@ class _DefaultScanner:
         always_run_indices: list[int] = []
 
         for raw in catalog.rules:
+            if config.enable_rules and raw.id not in config.enable_rules:
+                continue
             compiled_rule = _PreparedRule(
                 id=raw.id,
                 description=raw.description,
@@ -267,6 +288,7 @@ class _DefaultScanner:
                 secret_group=raw.secret_group,
                 allowlists=prepare_allowlists(raw.allowlists, adapter),
                 leading_prefix_max=raw.leading_prefix_max,
+                tags=raw.tags,
             )
             if compiled_rule.regex is None:
                 if compiled_rule.path is not None:
@@ -290,7 +312,7 @@ class _DefaultScanner:
         self._path_only_rules = tuple(path_only_rules)
         self._always_run_indices = tuple(always_run_indices)
         self._keyword_rule_table = tuple(tuple(keyword_to_rules[k]) for k in unique_keywords)
-        self._prefilter = AhoCorasick(unique_keywords)
+        self._prefilter = AhoCorasick(unique_keywords, ascii_dfa=True)
 
     @property
     def catalog(self) -> CompiledCatalog:
@@ -328,6 +350,7 @@ class _DefaultScanner:
                 fingerprint=_make_fingerprint(file_path, rule.id, 0),
                 exposure_kind=exposure_kind_for_rule(rule.id),
                 decoded_from=None,
+                tags=rule.tags,
             )
             if filter_finding is not None and not filter_finding(finding):
                 continue
@@ -337,7 +360,6 @@ class _DefaultScanner:
         self,
         rule: _PreparedRule,
         text: str,
-        line_index: _LineIndex,
         orig_line_index: _LineIndex,
         ctx: _PassContext,
         out: list[Finding],
@@ -355,7 +377,7 @@ class _DefaultScanner:
             trimmed, lead_trim = _trim_match_newlines(m.text)
             if not trimmed:
                 continue
-            start_offset = m.index + lead_trim
+            start_offset = m.index
             end_offset = start_offset + len(trimmed)
             if rule.leading_prefix_max > 0 and lead_trim == 0:
                 limit = max(prev_end, start_offset - rule.leading_prefix_max)
@@ -366,10 +388,41 @@ class _DefaultScanner:
                     start_offset = ext
                     trimmed = text[start_offset:end_offset]
             prev_end = end_offset
-            line = ctx.orig_line if ctx.orig_line is not None else line_index.line_text_at(start_offset)
-
+            overlapping = tuple(
+                segment for segment in ctx.segments
+                if _overlaps(segment, start_offset, end_offset)
+            )
+            if ctx.segments and not overlapping:
+                continue
+            if overlapping:
+                final_start, final_end = _to_original(overlapping, start_offset, end_offset)
+                final_secret_start, final_secret_end = final_start, final_end
+                kinds = frozenset(kind for segment in overlapping for kind in segment.kinds)
+                meta_tags = (
+                    *(f"decoded:{kind}" for kind in ("percent", "unicode", "hex", "base64")
+                      if kind in kinds),
+                    f"decode-depth:{ctx.depth}",
+                )
+                kind_order: tuple[DecodeKind, ...] = ("base64", "percent", "hex", "unicode")
+                decoded_from = next(kind for kind in kind_order if kind in kinds)
+            else:
+                final_start, final_end = start_offset, end_offset
+                kinds = frozenset()
+                meta_tags = ()
+                decoded_from = None
+            line_start = ctx.orig_text.rfind("\n", 0, final_start)
+            line_end = ctx.orig_text.find("\n", final_end)
+            line = ctx.orig_text[max(0, line_start):line_end if line_end >= 0 else None]
             if not ctx.ignore_gitleaks_allow and _GITLEAKS_ALLOW_MARKER in line:
                 continue
+            if overlapping:
+                current_start = min(segment.decoded_start for segment in overlapping)
+                current_end = max(segment.decoded_end for segment in overlapping)
+                current_start = max(0, text.rfind("\n", 0, current_start + 1))
+                next_newline = text.find("\n", current_end)
+                current_line = text[current_start:next_newline if next_newline >= 0 else None]
+            else:
+                current_line = line
 
             secret, secret_start, secret_end = _extract_secret(
                 m, trimmed, start_offset, rule.secret_group
@@ -382,7 +435,7 @@ class _DefaultScanner:
                 file_path=ctx.file_path,
                 secret=secret,
                 match=trimmed,
-                line=line,
+                line=current_line,
                 allowlists=self._global_allowlists,
             ):
                 continue
@@ -390,27 +443,18 @@ class _DefaultScanner:
                 file_path=ctx.file_path,
                 secret=secret,
                 match=trimmed,
-                line=line,
+                line=current_line,
                 allowlists=rule.allowlists,
             ):
                 continue
             if ctx.allowlist_regexes and _matches_custom_allowlist(secret, ctx.allowlist_regexes):
                 continue
 
-            if ctx.orig_span is not None:
-                final_start, final_end = ctx.orig_span
-                final_secret_start, final_secret_end = ctx.orig_span
-                start_line, end_line, start_col, end_col = orig_line_index.span_line_cols(
-                    final_start, final_end
-                )
-            else:
-                final_start = start_offset
-                final_end = end_offset
-                final_secret_start = secret_start
-                final_secret_end = secret_end
-                start_line, end_line, start_col, end_col = line_index.span_line_cols(
-                    final_start, final_end
-                )
+            if not overlapping:
+                final_secret_start, final_secret_end = secret_start, secret_end
+            start_line, end_line, start_col, end_col = orig_line_index.span_line_cols(
+                final_start, final_end
+            )
 
             finding = Finding(
                 rule_id=rule.id,
@@ -430,7 +474,8 @@ class _DefaultScanner:
                 entropy=entropy,
                 fingerprint=_make_fingerprint(ctx.file_path, rule.id, start_line),
                 exposure_kind=exposure_kind_for_rule(rule.id),
-                decoded_from=ctx.decoded_from,
+                decoded_from=decoded_from,
+                tags=rule.tags + meta_tags,
             )
             if ctx.filter_finding is not None and not ctx.filter_finding(finding):
                 continue
@@ -451,12 +496,10 @@ class _DefaultScanner:
             candidate_rules.update(self._keyword_rule_table[kw_id])
         if not candidate_rules:
             return
-        line_index = orig_line_index if text is ctx.orig_text else _LineIndex(text)
         for rule_idx in sorted(candidate_rules):
             self._evaluate_rule(
                 self._prepared_rules[rule_idx],
                 text,
-                line_index,
                 orig_line_index,
                 ctx,
                 out,
@@ -486,7 +529,9 @@ class _DefaultScanner:
         eff_max_chars = (
             max_input_chars if max_input_chars is not None else self._max_input_chars
         )
-        bounded_text = text[:eff_max_chars] if eff_max_chars > 0 and len(text) > eff_max_chars else text
+        if eff_max_chars > 0 and len(text) > eff_max_chars:
+            raise ValueError("Input exceeds explicit max_input_chars limit")
+        bounded_text = text
         eff_decode_depth = decode_depth if decode_depth is not None else self._decode_depth
         eff_ignore_allow = (
             ignore_gitleaks_allow
@@ -506,33 +551,59 @@ class _DefaultScanner:
                 ignore_gitleaks_allow=eff_ignore_allow,
                 allowlist_regexes=eff_allowlist_rx,
                 filter_finding=eff_filter,
-                decoded_from=None,
-                orig_span=None,
-                orig_line=None,
+                segments=(),
+                depth=0,
                 orig_text=bounded_text,
             ),
             findings,
         )
 
-        if eff_decode_depth > 0:
-            segments = extract_decoded_segments(bounded_text)
-            for seg in segments:
-                orig_line = orig_line_index.line_text_at(seg.orig_start)
-                self._scan_pass(
-                    seg.decoded,
-                    orig_line_index,
-                    _PassContext(
-                        file_path=file_path,
-                        ignore_gitleaks_allow=eff_ignore_allow,
-                        allowlist_regexes=eff_allowlist_rx,
-                        filter_finding=eff_filter,
-                        decoded_from=seg.kind,
-                        orig_span=(seg.orig_start, seg.orig_end),
-                        orig_line=orig_line,
-                        orig_text=bounded_text,
-                    ),
-                    findings,
+        current_text = bounded_text
+        predecessors: tuple[_DecodedRange, ...] = ()
+        for depth in range(1, max(0, eff_decode_depth) + 1):
+            decoded = extract_decoded_segments(current_text)
+            if not decoded:
+                break
+            pieces: list[str] = []
+            ranges: list[_DecodedRange] = []
+            cursor = 0
+            shift = 0
+            for segment in decoded:
+                pieces.append(current_text[cursor:segment.orig_start])
+                pieces.append(segment.decoded)
+                start = segment.orig_start + shift
+                kinds = frozenset({segment.kind}).union(
+                    kind for prior in predecessors
+                    if _overlaps(prior, segment.orig_start, segment.orig_end)
+                    for kind in prior.kinds
                 )
+                ranges.append(_DecodedRange(
+                    encoded_start=segment.orig_start,
+                    encoded_end=segment.orig_end,
+                    decoded_start=start,
+                    decoded_end=start + len(segment.decoded),
+                    original=_to_original(predecessors, segment.orig_start, segment.orig_end),
+                    kinds=kinds,
+                    predecessors=predecessors,
+                ))
+                shift += len(segment.decoded) - (segment.orig_end - segment.orig_start)
+                cursor = segment.orig_end
+            pieces.append(current_text[cursor:])
+            current_text = "".join(pieces)
+            predecessors = tuple(ranges)
+            self._scan_pass(
+                current_text, orig_line_index,
+                _PassContext(
+                    file_path=file_path,
+                    ignore_gitleaks_allow=eff_ignore_allow,
+                    allowlist_regexes=eff_allowlist_rx,
+                    filter_finding=eff_filter,
+                    segments=predecessors,
+                    depth=depth,
+                    orig_text=bounded_text,
+                ),
+                findings,
+            )
 
         return _deduplicate_findings(findings)
 
@@ -595,9 +666,11 @@ class _DefaultScanner:
         filter_finding: Callable[[Finding], bool] | None = None,
     ) -> list[Finding]:
         file_obj = Path(path)
+        if self._catalog.config_path is not None and file_obj.resolve() == Path(self._catalog.config_path):
+            return []
         rel_path = display_path if display_path is not None else file_obj.as_posix()
 
-        if is_path_allowed(rel_path, self._global_allowlists):
+        if is_directory_path_allowed(rel_path, self._global_allowlists):
             return []
 
         eff_filter = filter_finding if filter_finding is not None else self._filter_finding
@@ -661,11 +734,37 @@ class _DefaultScanner:
         return all_findings
 
 
+    def scan_dir(
+        self,
+        path: str | Path,
+        *,
+        enable_rules: Sequence[str] = (),
+        baseline_path: str | Path | None = None,
+        max_target_megabytes: float = 0,
+        gitleaks_ignore_path: str | Path | None = None,
+        decode_depth: int | None = None,
+        ignore_gitleaks_allow: bool | None = None,
+    ) -> list[Finding]:
+        from py_gitleaks.directory import scan_dir
+
+        scanner = create_scanner(replace(self._config, enable_rules=tuple(enable_rules))) if enable_rules else self
+        return scan_dir(
+            path,
+            scanner=scanner,
+            baseline_path=baseline_path,
+            max_target_megabytes=max_target_megabytes,
+            gitleaks_ignore_path=gitleaks_ignore_path,
+            decode_depth=decode_depth,
+            ignore_gitleaks_allow=ignore_gitleaks_allow,
+        )
+
+
 def create_scanner(
     config: ScannerConfig | None = None,
     *,
     config_path: str | Path | None = None,
     catalog: CompiledCatalog | None = None,
+    enable_rules: Sequence[str] | None = None,
     regex_adapter: RegexAdapter | None = None,
     decode_depth: int | None = None,
     max_input_chars: int | None = None,
@@ -677,6 +776,7 @@ def create_scanner(
     base = config if config is not None else ScannerConfig()
     merged = ScannerConfig(
         catalog=catalog if catalog is not None else base.catalog,
+        enable_rules=tuple(enable_rules) if enable_rules is not None else base.enable_rules,
         config_path=config_path if config_path is not None else base.config_path,
         regex_adapter=regex_adapter if regex_adapter is not None else base.regex_adapter,
         decode_depth=decode_depth if decode_depth is not None else base.decode_depth,
@@ -700,7 +800,7 @@ _default_scanner: Scanner | None = None
 def _get_default_scanner() -> Scanner:
     global _default_scanner
     if _default_scanner is None:
-        _default_scanner = create_scanner()
+        _default_scanner = create_scanner(catalog=DEFAULT_CATALOG)
     return _default_scanner
 
 

@@ -141,3 +141,104 @@ def test_python_module_entrypoint_version() -> None:
     )
     assert res.returncode == 0
     assert f"py-gitleaks {__version__}" in res.stdout
+
+
+def test_cli_enable_rule_repeatable_and_comma_separated(tmp_path: Path) -> None:
+    config = tmp_path / "rules.toml"
+    config.write_text(
+        '[[rules]]\nid="first"\nregex="FIRST_SYNTHETIC_[0-9]+"\n'
+        '[[rules]]\nid="second"\nregex="SECOND_SYNTHETIC_[0-9]+"\n'
+        '[[rules]]\nid="third"\nregex="THIRD_SYNTHETIC_[0-9]+"\n',
+        encoding="utf-8",
+    )
+    stdout = io.StringIO()
+    rc = main(
+        ["scan", "-c", str(config), "--enable-rule", "first,second",
+         "--enable-rule", "second", "--json"],
+        stdin=io.StringIO("FIRST_SYNTHETIC_123 SECOND_SYNTHETIC_456 THIRD_SYNTHETIC_789"),
+        stdout=stdout, stderr=io.StringIO(),
+    )
+    assert rc == 1
+    assert {f["RuleID"] for f in json.loads(stdout.getvalue())} == {"first", "second"}
+
+
+def test_cli_baseline_filters_existing_but_preserves_changed_secret(tmp_path: Path) -> None:
+    root = tmp_path / "source"
+    root.mkdir()
+    target = root / "token.txt"
+    target.write_text(f"GH={_SYN_GH_PAT}\n", encoding="utf-8")
+    first = io.StringIO()
+    assert main(["scan", str(root), "--json", "--no-redact"], stdout=first) == 1
+    baseline = tmp_path / "baseline.json"
+    baseline.write_text(first.getvalue(), encoding="utf-8")
+    clean = io.StringIO()
+    assert main(["scan", str(root), "--json", "--baseline-path", str(baseline)], stdout=clean) == 0
+    assert json.loads(clean.getvalue()) == []
+    target.write_text(f"GH={_SYN_GH_PAT[:-1]}9\n", encoding="utf-8")
+    changed = io.StringIO()
+    assert main(["scan", str(root), "--json", "-b", str(baseline)], stdout=changed) == 1
+    assert json.loads(changed.getvalue())[0]["File"] == "token.txt"
+
+
+def test_cli_max_target_megabytes_skips_oversized_files(tmp_path: Path) -> None:
+    (tmp_path / "large.txt").write_text(f"GH={_SYN_GH_PAT}\n" + "x" * 1_020_000, encoding="utf-8")
+    stdout = io.StringIO()
+    assert main(
+        ["scan", str(tmp_path), "--json", "--max-target-megabytes", "1"],
+        stdout=stdout,
+    ) == 0
+    assert json.loads(stdout.getvalue()) == []
+
+
+def test_cli_nested_gitignore_negation(tmp_path: Path) -> None:
+    (tmp_path / "nested").mkdir()
+    (tmp_path / ".gitignore").write_text("*.txt\n!nested/keep.txt\n", encoding="utf-8")
+    (tmp_path / "nested" / ".gitignore").write_text("!local.txt\n", encoding="utf-8")
+    for name in ("drop.txt", "nested/drop.txt", "nested/keep.txt", "nested/local.txt"):
+        (tmp_path / name).write_text(f"GH={_SYN_GH_PAT}\n", encoding="utf-8")
+    stdout = io.StringIO()
+    assert main(["scan", str(tmp_path), "--json"], stdout=stdout) == 1
+    assert {f["File"] for f in json.loads(stdout.getvalue())} == {"nested/keep.txt", "nested/local.txt"}
+
+
+def test_cli_source_config_discovery_and_ignore_fingerprint(tmp_path: Path) -> None:
+    (tmp_path / ".gitleaks.toml").write_text(
+        '[[rules]]\nid="synthetic"\nregex="SYNTHETIC_TOKEN_[0-9]+"\n',
+        encoding="utf-8",
+    )
+    (tmp_path / "token.txt").write_text("SYNTHETIC_TOKEN_123456", encoding="utf-8")
+    (tmp_path / ".gitleaksignore").write_text("token.txt:synthetic:1\n", encoding="utf-8")
+    stdout = io.StringIO()
+    assert main(["scan", str(tmp_path), "--json"], stdout=stdout) == 0
+    assert json.loads(stdout.getvalue()) == []
+
+
+def test_cli_explicit_fingerprint_ignore_path(tmp_path: Path) -> None:
+    root = tmp_path / "source"
+    root.mkdir()
+    (root / "token.txt").write_text(f"GH={_SYN_GH_PAT}\n", encoding="utf-8")
+    ignore = tmp_path / "custom.ignore"
+    ignore.write_text("token.txt:github-pat:1\n", encoding="utf-8")
+    stdout = io.StringIO()
+    assert main(
+        ["scan", str(root), "--json", "--gitleaks-ignore-path", str(ignore)],
+        stdout=stdout,
+    ) == 0
+    assert json.loads(stdout.getvalue()) == []
+
+
+def test_cli_invalid_config_baseline_and_rule_report_errors(tmp_path: Path) -> None:
+    invalid = tmp_path / "invalid.json"
+    invalid.write_text("{}", encoding="utf-8")
+    for options in (
+        ["--config", str(tmp_path / "missing.toml")],
+        ["--baseline-path", str(invalid)],
+        ["--enable-rule", "does-not-exist"],
+        ["--max-target-megabytes", "-1"],
+    ):
+        stderr = io.StringIO()
+        assert main(
+            ["scan", "--json", *options],
+            stdin=io.StringIO("clean"), stdout=io.StringIO(), stderr=stderr,
+        ) == 2
+        assert stderr.getvalue().startswith("error:")

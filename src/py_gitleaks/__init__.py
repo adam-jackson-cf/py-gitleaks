@@ -5,6 +5,7 @@ from __future__ import annotations
 from py_gitleaks.aho_corasick import AhoCorasick
 from py_gitleaks.config_loader import load_config, load_toml_config, load_toml_config_text
 from py_gitleaks.decode import DecodedSegment, extract_decoded_segments
+from py_gitleaks.directory import scan_dir
 from py_gitleaks.engine import create_scanner, redact, scan, scan_file, scan_files
 from py_gitleaks.entropy import shannon_entropy
 from py_gitleaks.re2_compat import apply_redos_hardening, translate_re2_to_python
@@ -30,7 +31,7 @@ from py_gitleaks.types import (
     exposure_kind_for_rule,
 )
 
-__version__ = "0.1.0"
+__version__ = "0.2.0"
 
 __all__ = [
     "DEFAULT_CATALOG",
@@ -63,6 +64,7 @@ __all__ = [
     "load_toml_config_text",
     "redact",
     "scan",
+    "scan_dir",
     "scan_file",
     "scan_files",
     "shannon_entropy",
