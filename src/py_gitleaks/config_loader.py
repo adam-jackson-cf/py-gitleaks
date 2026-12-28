@@ -18,7 +18,7 @@ from typing import Any
 
 from py_gitleaks.re2_compat import (
     apply_redos_hardening,
-    hoist_leading_word_prefix,
+    hoist_leading_word_prefix_guarded,
     translate_re2_to_python,
 )
 from py_gitleaks.rules_generated import DEFAULT_CATALOG
@@ -88,10 +88,13 @@ def _compile_rule(raw_rule: dict[str, Any]) -> CompiledRule:
 
     regex: CompiledPattern | None = None
     leading_prefix_max = 0
+    leading_prefix_guard: CompiledPattern | None = None
     if raw_regex:
         hardened = apply_redos_hardening(rule_id, str(raw_regex))
         translated = translate_re2_to_python(hardened)
-        regex, leading_prefix_max = hoist_leading_word_prefix(translated, rule_id=rule_id)
+        regex, leading_prefix_max, leading_prefix_guard = hoist_leading_word_prefix_guarded(
+            translated, rule_id=rule_id
+        )
 
     return CompiledRule(
         id=rule_id,
@@ -104,6 +107,7 @@ def _compile_rule(raw_rule: dict[str, Any]) -> CompiledRule:
         tags=tuple(str(t) for t in raw_rule.get("tags", ())),
         allowlists=tuple(_compile_allowlist(al) for al in _raw_allowlists(raw_rule)),
         leading_prefix_max=leading_prefix_max,
+        leading_prefix_guard=leading_prefix_guard,
     )
 
 
@@ -121,6 +125,11 @@ def _merge_rule(base: CompiledRule, current: CompiledRule) -> CompiledRule:
         allowlists=base.allowlists + current.allowlists,
         leading_prefix_max=(
             current.leading_prefix_max if current.regex is not None else base.leading_prefix_max
+        ),
+        leading_prefix_guard=(
+            current.leading_prefix_guard
+            if current.regex is not None
+            else base.leading_prefix_guard
         ),
     )
 

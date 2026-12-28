@@ -99,6 +99,44 @@ def test_translate_re2_to_python_handles_flags_posix_named_groups_and_anchors() 
     m = named_re.search("ABC/xY")
     assert m is not None and m.group("secret") == "ABC/xY"
 
+    multiline = translate_re2_to_python(r"(?m)^secret=([a-z0-9]{10,})$")
+    assert "m" in multiline.flags
+    ml_match = re.search(
+        multiline.source,
+        "first\nsecret=abcdefghij12\nlast\n",
+        flags_to_re_int(multiline.flags),
+    )
+    assert ml_match is not None and ml_match.group(1) == "abcdefghij12"
+
+    dotall = translate_re2_to_python(r"(?s)BEGIN.*END")
+    assert "s" in dotall.flags
+    assert re.search(dotall.source, "BEGIN\nmid\nEND", flags_to_re_int(dotall.flags)) is not None
+
+    ungreedy = translate_re2_to_python(r"(?U)a.*b")
+    ug_match = re.search(ungreedy.source, "a1b2b", flags_to_re_int(ungreedy.flags))
+    assert ug_match is not None and ug_match.group(0) == "a1b"
+
+    ungreedy_flip = translate_re2_to_python(r"(?U)a.*?b")
+    ugf_match = re.search(ungreedy_flip.source, "a1b2b", flags_to_re_int(ungreedy_flip.flags))
+    assert ugf_match is not None and ugf_match.group(0) == "a1b2b"
+
+    combined_neg = translate_re2_to_python(r"(?i)abc(?s-i)DEF.GHI")
+    cn_re = re.compile(combined_neg.source, flags_to_re_int(combined_neg.flags))
+    assert cn_re.search("ABCDEF\nGHI") is not None
+    assert cn_re.search("ABCdef\nGHI") is None
+
+    combined_neg_is = translate_re2_to_python(r"(?i)abc(?-is)DEF.GHI")
+    cnis_re = re.compile(combined_neg_is.source, flags_to_re_int(combined_neg_is.flags))
+    assert cnis_re.search("ABCDEF\nGHI") is None
+    assert cnis_re.search("ABCDEF_GHI") is not None
+
+    neg_rbracket = translate_re2_to_python(r"(?i)[^]a](?-i)x")
+    nrb_re = re.compile(neg_rbracket.source, flags_to_re_int(neg_rbracket.flags))
+    assert nrb_re.search("bx") is not None
+    assert nrb_re.search("]x") is None
+    assert nrb_re.search("Ax") is None
+    assert nrb_re.search("bX") is None
+
 
 
 def test_allowlist_or_and_paths_regex_target_and_stopwords() -> None:
@@ -379,6 +417,9 @@ def test_exposure_kind_for_rule() -> None:
     assert exposure_kind_for_rule("private-key") == "pem_key"
     assert exposure_kind_for_rule("jwt") == "jwt"
     assert exposure_kind_for_rule("jwt-base64") == "jwt"
+    assert exposure_kind_for_rule("bearer-auth-token") == "auth_header"
+    assert exposure_kind_for_rule("custom-bearer-secret") == "auth_header"
+    assert exposure_kind_for_rule("custom-auth-header") == "auth_header"
     assert exposure_kind_for_rule("curl-auth-header") == "auth_header"
     assert exposure_kind_for_rule("curl-auth-user") == "cli_basic_auth"
     assert exposure_kind_for_rule("basic-auth-credentials") == "cli_basic_auth"
@@ -422,3 +463,66 @@ def test_top_level_scan_uses_default_catalog_regardless_of_cwd_config(
     assert [f.rule_id for f in scan(f"GH={_SYN_GH_PAT}")] == ["github-pat"]
     assert scan("CWD_ONLY_TOKEN_123456") == []
     assert [f.rule_id for f in create_scanner().scan("CWD_ONLY_TOKEN_123456")] == ["cwd-only"]
+
+
+def test_leading_newline_match_offsets_line_and_allowlists() -> None:
+    az_secret = "abc8Q~1234567890abcdefghijklmnopqrstuv"
+
+    # Line 1 gitleaks:allow must not bleed into line 2's secret.
+    allow_l1 = f"hello # gitleaks:allow\n{az_secret}\nworld"
+    findings = scan(allow_l1, decode_depth=0)
+    assert [(f.rule_id, f.start_line) for f in findings] == [("azure-ad-client-secret", 2)]
+    assert "hello" not in findings[0].line
+    assert allow_l1[findings[0].start_offset : findings[0].end_offset] == az_secret
+
+    # Line 2 gitleaks:allow still suppresses line 2's secret.
+    assert scan(f"hello\n{az_secret} # gitleaks:allow\nworld", decode_depth=0) == []
+
+    # Line 1 regexTarget="line" allowlist must not suppress line 2's secret.
+    catalog = load_toml_config_text(
+        '[extend]\nuseDefault = true\n'
+        '[[allowlists]]\nregexTarget = "line"\nregexes = ["Sec-WebSocket-Key"]\n'
+    )
+    scanner = create_scanner(catalog=catalog, decode_depth=0)
+    assert len(scanner.scan(f"Sec-WebSocket-Key: foo\n{az_secret}\n")) == 1
+    assert scanner.scan(f"hello\n{az_secret} Sec-WebSocket-Key\n") == []
+
+    # Redaction replaces only the secret span without touching preceding newline.
+    plain = f"hello\n{az_secret}\nworld"
+    redacted = redact(plain, decode_depth=0)
+    assert redacted.text == "hello\n[REDACTED]\nworld"
+
+
+def test_custom_rule_override_hoisting_and_curl_fallback() -> None:
+    custom_generic = load_toml_config_text(
+        '[[rules]]\nid = "generic-api-key"\ndescription = "Custom generic"\n'
+        'regex = \'\'\'(?i)[\\w.-]{0,50}?(?:access|auth|mysecret)[\\s=]+([a-z0-9]{12,})\'\'\'\n'
+        'secretGroup = 1\n'
+    )
+    gen_findings = create_scanner(catalog=custom_generic, decode_depth=0).scan(
+        "mysecret=abcdefghij1234\n"
+    )
+    assert [(f.rule_id, f.secret) for f in gen_findings] == [("generic-api-key", "abcdefghij1234")]
+
+    top_alt = load_toml_config_text(
+        '[[rules]]\nid = "top-alt"\ndescription = "Top alt"\n'
+        'regex = \'\'\'(?i)[\\w.-]{0,50}?foo=([a-z0-9]{10,})|bar=([a-z0-9]{10,})\'\'\'\n'
+    )
+    assert top_alt.rules[0].leading_prefix_max == 0
+    alt_findings = create_scanner(catalog=top_alt, decode_depth=0).scan(
+        "prefix_bar=abcdefghij12\n"
+    )
+    assert [(f.match, f.start_column) for f in alt_findings] == [("bar=abcdefghij12", 8)]
+
+    custom_curl = load_toml_config_text(
+        '[[rules]]\nid = "curl-auth-header"\ndescription = "Custom curl header"\n'
+        'regex = \'\'\'\\bcurl\\b(?:.*?|.*?(?:[\\r\\n]{1,2}.*?){1,5})\\s+Bearer\\s+([A-Za-z0-9]{16,})\'\'\'\n'
+        'secretGroup = 1\n'
+        '[[rules]]\nid = "curl-auth-user"\ndescription = "Custom curl user"\n'
+        'regex = \'\'\'(?:)(?:)\\bcurl\\b\\s+token=([A-Za-z0-9]{16,})\'\'\'\n'
+        'secretGroup = 1\n'
+    )
+    curl_findings = create_scanner(catalog=custom_curl, decode_depth=0).scan(
+        "curl -v Bearer AbCdEfGh12345678\ncurl token=ZyXwVuTs87654321\n"
+    )
+    assert {f.rule_id for f in curl_findings} == {"curl-auth-header", "curl-auth-user"}

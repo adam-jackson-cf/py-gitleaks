@@ -190,6 +190,7 @@ DEFAULT_CATALOG = CompiledCatalog(
             entropy=3.5,
             keywords=('atatt3', 'atlassian', 'confluence', 'jira'),
             leading_prefix_max=50,
+            leading_prefix_guard=CompiledPattern('\\A(?:(?-i:ATLASSIAN|[Aa]tlassian)|(?-i:CONFLUENCE|[Cc]onfluence)|(?-i:JIRA|[Jj]ira))', 'i'),
         ),
         CompiledRule(
             id='authress-service-client-access-key',

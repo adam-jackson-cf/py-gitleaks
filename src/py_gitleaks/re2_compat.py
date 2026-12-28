@@ -13,6 +13,14 @@ from py_gitleaks.types import CompiledPattern, flags_to_re_int
 _CURL_MULTILINE_WILDCARD = r"(?:.*?|.*?(?:[\r\n]{1,2}.*?){1,5})"
 _CURL_MULTILINE_ALT = r"(?:.*|.*(?:[\r\n]{1,2}.*){1,5})"
 _LINEAR_CURL_MARKER = "(?:)(?:)"
+_LINEAR_CURL_SUFFIX_MARKER = r"[ \t\n\r](?:-"
+_GENERIC_API_KEY_ALT = (
+    r"(?:access|auth|(?-i:[Aa]pi|API)|credential|creds|key|passw(?:or)?d|secret|token)"
+)
+_ATLASSIAN_BRANCH1_PREFIX = (
+    r"(?:(?-i:ATLASSIAN|[Aa]tlassian)|(?-i:CONFLUENCE|[Cc]onfluence)|(?-i:JIRA|[Jj]ira))"
+)
+_ATLASSIAN_BRANCH2_SUFFIX = r'''|\b(ATATT3[A-Za-z0-9_\-=]{186})(?:[\x60'"\s;]|\\[nr]|$)'''
 
 _DUP_PREFIX_RE = re.compile(
     r"\[\\w\.-\]\{0,50\}\?\(\?:(?:\(\?[imsU-]+\))?\[\\w\.-\]\{0,50\}\?"
@@ -21,6 +29,7 @@ _LEADING_WORD_PREFIX_RE = re.compile(r"^\[\\w\.-\]\{0,(\d+)\}\?")
 _BARE_INLINE_FLAG_RE = re.compile(r"\(\?([imsU-]+)\)")
 _SCOPED_INLINE_FLAG_RE = re.compile(r"\(\?([imsU-]+):")
 _NAMED_GROUP_RE = re.compile(r"\(\?P(?:<[^>]+>|=[^)]+\))")
+_QUANT_BRACE_RE = re.compile(r"\{\d+(?:,\d*)?\}")
 
 _POSIX_CLASSES: dict[str, str] = {
     "[:alnum:]": "A-Za-z0-9",
@@ -44,14 +53,88 @@ def apply_redos_hardening(rule_id: str, pattern: str) -> str:
     """Apply compile-time ReDoS hardening for backtracking NFA regex engines."""
     out = _DUP_PREFIX_RE.sub(lambda _m: r"[\w.-]{0,100}?(?:", pattern)
     if (
-        (rule_id == "curl-auth-header" and _CURL_MULTILINE_WILDCARD in out)
-        or (rule_id == "curl-auth-user" and _CURL_MULTILINE_ALT in out)
+        (
+            rule_id == "curl-auth-header"
+            and out.startswith(r"\bcurl\b" + _CURL_MULTILINE_WILDCARD + _LINEAR_CURL_SUFFIX_MARKER)
+        )
+        or (
+            rule_id == "curl-auth-user"
+            and out.startswith(r"\bcurl\b" + _CURL_MULTILINE_ALT + _LINEAR_CURL_SUFFIX_MARKER)
+        )
     ):
         # Keep the original regex language, captures, and greediness. The
         # default adapter recognizes two empty noncapturing groups as its marker.
         # Unlike regex comments, these groups are valid in both Python and RE2.
         out = _LINEAR_CURL_MARKER + out
     return out
+
+
+def _has_top_level_alternation(source: str) -> bool:
+    """Return True if ``source`` contains an ungrouped ``|`` at paren depth 0."""
+    depth = 0
+    in_class = False
+    class_len = 0
+    class_negated = False
+    i = 0
+    n = len(source)
+    while i < n:
+        ch = source[i]
+        if ch == "\\" and i + 1 < n:
+            i += 2
+            if in_class:
+                class_len += 1
+            continue
+        if in_class:
+            if ch == "^" and class_len == 0 and not class_negated:
+                class_negated = True
+            elif ch == "]" and class_len > 0:
+                in_class = False
+            else:
+                class_len += 1
+            i += 1
+            continue
+        if ch == "[":
+            in_class = True
+            class_len = 0
+            class_negated = False
+        elif ch == "(":
+            depth += 1
+        elif ch == ")" and depth > 0:
+            depth -= 1
+        elif ch == "|" and depth == 0:
+            return True
+        i += 1
+    return False
+
+
+def hoist_leading_word_prefix_guarded(
+    pattern: CompiledPattern,
+    *,
+    rule_id: str = "",
+) -> tuple[CompiledPattern, int, CompiledPattern | None]:
+    """Hoist leading ``[\\w.-]{0,N}?`` prefix, returning an optional branch guard."""
+    m = _LEADING_WORD_PREFIX_RE.match(pattern.source)
+    if m is None:
+        return pattern, 0, None
+    max_len = int(m.group(1))
+    stripped = pattern.source[m.end() :]
+    if not stripped:
+        return pattern, 0, None
+    guard: CompiledPattern | None = None
+    if _has_top_level_alternation(stripped):
+        if (
+            rule_id == "atlassian-api-token"
+            and stripped.startswith(_ATLASSIAN_BRANCH1_PREFIX)
+            and stripped.endswith(_ATLASSIAN_BRANCH2_SUFFIX)
+        ):
+            guard = CompiledPattern(r"\A" + _ATLASSIAN_BRANCH1_PREFIX, pattern.flags)
+        else:
+            return pattern, 0, None
+    if rule_id == "generic-api-key" and stripped.startswith(_GENERIC_API_KEY_ALT):
+        # Enable CPython SRE_INFO_CHARSET fast-scan across the built-in 10-branch alternation.
+        stripped = "(?=[ackpst])" + stripped
+    re.compile(stripped, flags_to_re_int(pattern.flags))
+    return CompiledPattern(source=stripped, flags=pattern.flags), max_len, guard
 
 
 def hoist_leading_word_prefix(
@@ -68,18 +151,10 @@ def hoist_leading_word_prefix(
     extending matched spans leftwards by up to ``N`` ``[\\w.-]`` characters is
     mathematically equivalent while eliminating ~50x quadratic scanning overhead.
     """
-    m = _LEADING_WORD_PREFIX_RE.match(pattern.source)
-    if m is None:
+    compiled, max_len, guard = hoist_leading_word_prefix_guarded(pattern, rule_id=rule_id)
+    if guard is not None:
         return pattern, 0
-    max_len = int(m.group(1))
-    stripped = pattern.source[m.end() :]
-    if not stripped:
-        return pattern, 0
-    if rule_id == "generic-api-key" and stripped.startswith("(?:access|auth|"):
-        # Enable CPython SRE_INFO_CHARSET fast-scan across the 10-branch alternation.
-        stripped = "(?=[ackpst])" + stripped
-    re.compile(stripped, flags_to_re_int(pattern.flags))
-    return CompiledPattern(source=stripped, flags=pattern.flags), max_len
+    return compiled, max_len
 
 
 def _expand_posix_in_class(content: str) -> str:
@@ -142,20 +217,70 @@ def _expand_char_class_case_insensitive(content: str) -> str:
     return "".join(out)
 
 
-def _apply_flag_spec(current_ci: bool, spec: str) -> bool:
-    next_ci = current_ci
+def _apply_flag_spec(
+    state: tuple[bool, bool, bool, bool], spec: str
+) -> tuple[bool, bool, bool, bool]:
+    ci, ml, dotall, ungreedy = state
     neg = False
     for f in spec:
         if f == "-":
             neg = True
         elif f == "i":
-            next_ci = not neg
-    return next_ci
+            ci = not neg
+        elif f == "m":
+            ml = not neg
+        elif f == "s":
+            dotall = not neg
+        elif f == "U":
+            ungreedy = not neg
+    return ci, ml, dotall, ungreedy
 
 
-def _filter_python_scoped_flags(spec: str, *, include_i: bool) -> str:
-    """Keep Python-supported scoped flags (``s``, ``m``, and optionally ``i``)."""
-    allowed = ("i", "s", "m") if include_i else ("s", "m")
+def _bare_negated_flags(pattern: str) -> set[str]:
+    """Return flag letters turned off by any bare ``(?...-... )`` outside ``[...]``."""
+    negated: set[str] = set()
+    in_class = False
+    class_len = 0
+    class_negated = False
+    i = 0
+    n = len(pattern)
+    while i < n:
+        ch = pattern[i]
+        if ch == "\\" and i + 1 < n:
+            _, i = _consume_escape(pattern, i)
+            if in_class:
+                class_len += 1
+            continue
+        if in_class:
+            if ch == "^" and class_len == 0 and not class_negated:
+                class_negated = True
+            elif ch == "]" and class_len > 0:
+                in_class = False
+            else:
+                class_len += 1
+            i += 1
+            continue
+        if ch == "[":
+            in_class = True
+            class_len = 0
+            class_negated = False
+            i += 1
+            continue
+        if ch == "(" and i + 1 < n and pattern[i + 1] == "?":
+            bare_match = _BARE_INLINE_FLAG_RE.match(pattern, i)
+            if bare_match is not None:
+                spec = bare_match.group(1)
+                if "-" in spec:
+                    _, after = spec.split("-", 1)
+                    negated.update(after)
+                i = bare_match.end()
+                continue
+        i += 1
+    return negated
+
+
+def _filter_python_scoped_flags(spec: str, *, allowed: tuple[str, ...]) -> str:
+    """Keep Python-supported scoped flags from ``allowed``."""
     pos: list[str] = []
     neg: list[str] = []
     in_neg = False
@@ -176,23 +301,38 @@ def translate_re2_to_python(raw: str) -> CompiledPattern:
     """Translate an RE2 regex string into a validated Python 3.12+ ``CompiledPattern``."""
     pattern = raw.replace("(?s:.)", r"[\s\S]")
 
-    # Python 3.12+ natively supports scoped `(?-i:...)` inside a globally
-    # case-insensitive pattern; only bare `(?-i)` requires manual expansion.
-    global_ci = False
-    has_bare_negate_i = re.search(r"\(\?-[a-z]*i\)", pattern) is not None
-    if pattern.startswith("(?i)") and not has_bare_negate_i:
-        global_ci = True
-        pattern = pattern[4:]
+    # Hoist leading bare flags into Python global flags whenever no later bare
+    # inline flag negates them. Python 3.12+ supports scoped `(?ims-ims:...)`.
+    bare_negated = _bare_negated_flags(pattern)
+    init_state: tuple[bool, bool, bool, bool] = (False, False, False, False)
+    while (leading := _BARE_INLINE_FLAG_RE.match(pattern)) is not None:
+        init_state = _apply_flag_spec(init_state, leading.group(1))
+        pattern = pattern[leading.end() :]
+
+    global_ci = init_state[0] and "i" not in bare_negated
+    global_ml = init_state[1] and "m" not in bare_negated
+    global_dotall = init_state[2] and "s" not in bare_negated
 
     out: list[str] = []
-    group_stack: list[bool] = [global_ci]
+    # Each stack frame stores (ci, ml, dotall, ungreedy, native_ci, native_ml, native_dotall).
+    group_stack: list[tuple[bool, bool, bool, bool, bool, bool, bool]] = [
+        (
+            init_state[0],
+            init_state[1],
+            init_state[2],
+            init_state[3],
+            global_ci,
+            global_ml,
+            global_dotall,
+        )
+    ]
     in_class = False
     class_buf: list[str] = []
     i = 0
     n = len(pattern)
 
     while i < n:
-        ci = group_stack[-1]
+        ci, ml, dotall, ungreedy, native_ci, native_ml, native_dotall = group_stack[-1]
         ch = pattern[i]
 
         if in_class:
@@ -208,11 +348,11 @@ def translate_re2_to_python(raw: str) -> CompiledPattern:
                         class_buf.append(_POSIX_CLASSES[token])
                         i = close + 2
                         continue
-            if ch == "]" and class_buf:
+            if ch == "]" and class_buf and class_buf != ["^"]:
                 raw_class = _expand_posix_in_class("".join(class_buf))
                 expanded = (
                     _expand_char_class_case_insensitive(raw_class)
-                    if ci and not global_ci
+                    if ci and not native_ci
                     else raw_class
                 )
                 out.append(f"[{expanded}]")
@@ -241,35 +381,50 @@ def translate_re2_to_python(raw: str) -> CompiledPattern:
                 token = named_match.group(0)
                 out.append(token)
                 if not token.endswith(")"):
-                    group_stack.append(ci)
+                    group_stack.append(group_stack[-1])
                 i = named_match.end()
                 continue
 
             bare_match = _BARE_INLINE_FLAG_RE.match(pattern, i)
             if bare_match is not None:
                 spec = bare_match.group(1)
-                group_stack[-1] = _apply_flag_spec(ci, spec)
+                n_ci, n_ml, n_s, n_u = _apply_flag_spec((ci, ml, dotall, ungreedy), spec)
+                group_stack[-1] = (n_ci, n_ml, n_s, n_u, native_ci, native_ml, native_dotall)
                 i = bare_match.end()
                 continue
 
             scoped_match = _SCOPED_INLINE_FLAG_RE.match(pattern, i)
             if scoped_match is not None:
                 spec = scoped_match.group(1)
-                if global_ci:
-                    # Keep native Python scoped flags (including (?-i:...)) for C fast-paths.
-                    native_flags = _filter_python_scoped_flags(spec, include_i=True)
-                    group_stack.append(_apply_flag_spec(ci, spec))
-                    out.append(f"(?{native_flags}:" if native_flags else "(?:")
-                else:
-                    next_ci = _apply_flag_spec(ci, spec)
-                    group_stack.append(next_ci)
-                    other_flags = _filter_python_scoped_flags(spec, include_i=False)
-                    out.append(f"(?{other_flags}:" if other_flags else "(?:")
+                n_ci, n_ml, n_s, n_u = _apply_flag_spec((ci, ml, dotall, ungreedy), spec)
+                allowed_list: list[str] = []
+                if global_ci and ci == native_ci:
+                    allowed_list.append("i")
+                if ml == native_ml:
+                    allowed_list.append("m")
+                if dotall == native_dotall:
+                    allowed_list.append("s")
+                native_flags = _filter_python_scoped_flags(spec, allowed=tuple(allowed_list))
+                n_nat_ci, n_nat_ml, n_nat_s, _ = _apply_flag_spec(
+                    (native_ci, native_ml, native_dotall, False), native_flags
+                )
+                group_stack.append((n_ci, n_ml, n_s, n_u, n_nat_ci, n_nat_ml, n_nat_s))
+                out.append(f"(?{native_flags}:" if native_flags else "(?:")
                 i = scoped_match.end()
                 continue
 
+            # Other group introducers ((?:, (?=, (?!, (?<=, (?<!) — consume prefix
+            # so '?' is never mistaken for a quantifier under (?U).
+            prefix_len = 3 if i + 2 < n and pattern[i + 2] in (":", "=", "!", "<") else 2
+            if prefix_len == 3 and pattern[i + 2] == "<" and i + 3 < n and pattern[i + 3] in ("=", "!"):
+                prefix_len = 4
+            group_stack.append(group_stack[-1])
+            out.append(pattern[i : i + prefix_len])
+            i += prefix_len
+            continue
+
         if ch == "(":
-            group_stack.append(ci)
+            group_stack.append(group_stack[-1])
             out.append("(")
             i += 1
             continue
@@ -281,13 +436,48 @@ def translate_re2_to_python(raw: str) -> CompiledPattern:
             i += 1
             continue
 
-        if ci and not global_ci and (("a" <= ch <= "z") or ("A" <= ch <= "Z")):
+        if ungreedy and ch in ("*", "+", "?"):
+            if i + 1 < n and pattern[i + 1] == "?":
+                out.append(ch)
+                i += 2
+            else:
+                out.append(ch + "?")
+                i += 1
+            continue
+
+        if ungreedy and ch == "{":
+            brace_match = _QUANT_BRACE_RE.match(pattern, i)
+            if brace_match is not None:
+                end_pos = brace_match.end()
+                if end_pos < n and pattern[end_pos] == "?":
+                    out.append(brace_match.group(0))
+                    i = end_pos + 1
+                else:
+                    out.append(brace_match.group(0) + "?")
+                    i = end_pos
+                continue
+
+        if ch == "." and dotall != native_dotall:
+            out.append(r"[\s\S]" if dotall else r"[^\n]")
+            i += 1
+            continue
+
+        if ch in ("^", "$") and ml != native_ml:
+            out.append(f"(?m:{ch})" if ml else f"(?-m:{ch})")
+            i += 1
+            continue
+
+        if ci and not native_ci and (("a" <= ch <= "z") or ("A" <= ch <= "Z")):
             out.append(f"[{ch.lower()}{ch.upper()}]")
         else:
             out.append(ch)
         i += 1
 
-    flags = "i" if global_ci else ""
+    flags = (
+        ("i" if global_ci else "")
+        + ("m" if global_ml else "")
+        + ("s" if global_dotall else "")
+    )
     source = "".join(out).replace(
         r"[\w.-]{0,50}?(?:[\w.-]{0,50}?",
         r"[\w.-]{0,100}?(?:",

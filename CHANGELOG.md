@@ -5,6 +5,14 @@ All notable changes to `py-gitleaks` will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.2.1] - 2026-12-28
+
+### Fixed
+- Leading-newline regex matches (such as `azure-ad-client-secret`) now advance `start_offset`/`end_offset` past trimmed leading newlines, preventing previous-line bleed into `Finding.line`, `gitleaks:allow`, `regexTarget = "line"` allowlists, and `redact()` while preserving exact Gitleaks `8.30.1` column coordinates.
+- `exposure_kind_for_rule()` now classifies `bearer-auth-token` (and other `bearer` / `auth-header` rule IDs) as `"auth_header"`.
+- `translate_re2_to_python()` now preserves bare and scoped `(?m)`, `(?s)`, and `(?U)` flags, catches combined bare negations (`(?-is)`, `(?s-i)`, `(?m-i)`), and handles negated character classes starting with `]` (`[^]...]`).
+- `hoist_leading_word_prefix()` no longer applies the built-in `generic-api-key` lookahead to custom overrides or hoists prefixes across top-level alternations (also fixing `atlassian-api-token`), and custom `curl-auth-header`/`curl-auth-user` overrides fall back cleanly to standard regex compilation when they do not match the built-in curl shape.
+
 ## [0.2.0] - 2026-12-27
 
 ### Added

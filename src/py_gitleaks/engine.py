@@ -50,6 +50,7 @@ class _PreparedRule:
     secret_group: int
     allowlists: tuple[PreparedAllowlist, ...]
     leading_prefix_max: int = 0
+    leading_prefix_guard: CompiledRegex | None = None
     tags: tuple[str, ...] = ()
     needs_line_allowlist: bool = False
 
@@ -295,6 +296,11 @@ class _DefaultScanner:
                 secret_group=raw.secret_group,
                 allowlists=rule_allowlists,
                 leading_prefix_max=raw.leading_prefix_max,
+                leading_prefix_guard=adapter.compile(
+                    raw.leading_prefix_guard.source, raw.leading_prefix_guard.flags
+                )
+                if raw.leading_prefix_guard is not None
+                else None,
                 tags=raw.tags,
                 needs_line_allowlist=any(
                     al.regexes and al.regex_target == "line" for al in rule_allowlists
@@ -413,15 +419,24 @@ class _DefaultScanner:
             trimmed, lead_trim = _trim_match_newlines(m.text)
             if not trimmed:
                 continue
-            start_offset = m.index
+            start_offset = m.index + lead_trim
             end_offset = start_offset + len(trimmed)
-            if rule.leading_prefix_max > 0 and lead_trim == 0:
+            report_start = m.index
+            if (
+                rule.leading_prefix_max > 0
+                and lead_trim == 0
+                and (
+                    rule.leading_prefix_guard is None
+                    or rule.leading_prefix_guard.test(trimmed)
+                )
+            ):
                 limit = max(prev_end, start_offset - rule.leading_prefix_max)
                 ext = start_offset
                 while ext > limit and text[ext - 1] in _WORD_PREFIX_CHARS:
                     ext -= 1
                 if ext < start_offset:
                     start_offset = ext
+                    report_start = ext
                     trimmed = text[start_offset:end_offset]
             prev_end = end_offset
             overlapping = tuple(
@@ -432,6 +447,7 @@ class _DefaultScanner:
                 continue
             if overlapping:
                 final_start, final_end = _to_original(overlapping, start_offset, end_offset)
+                final_report_start, final_report_end = final_start, final_end
                 final_secret_start, final_secret_end = final_start, final_end
                 kinds = frozenset(kind for segment in overlapping for kind in segment.kinds)
                 meta_tags = (
@@ -443,6 +459,7 @@ class _DefaultScanner:
                 decoded_from = next(kind for kind in kind_order if kind in kinds)
             else:
                 final_start, final_end = start_offset, end_offset
+                final_report_start, final_report_end = report_start, report_start + len(trimmed)
                 kinds = frozenset()
                 meta_tags = ()
                 decoded_from = None
@@ -499,7 +516,7 @@ class _DefaultScanner:
             if not overlapping:
                 final_secret_start, final_secret_end = secret_start, secret_end
             start_line, end_line, start_col, end_col = orig_line_index.span_line_cols(
-                final_start, final_end
+                final_report_start, final_report_end
             )
 
             finding = Finding(

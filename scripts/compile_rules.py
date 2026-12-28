@@ -23,7 +23,7 @@ if str(SRC_DIR) not in sys.path:
 
 from py_gitleaks.re2_compat import (  # noqa: E402
     apply_redos_hardening,
-    hoist_leading_word_prefix,
+    hoist_leading_word_prefix_guarded,
     translate_re2_to_python,
 )
 from py_gitleaks.types import (  # noqa: E402
@@ -123,6 +123,10 @@ def _format_rule(rule: CompiledRule) -> str:
         lines.append("            ),")
     if rule.leading_prefix_max:
         lines.append(f"            leading_prefix_max={rule.leading_prefix_max!r},")
+    if rule.leading_prefix_guard is not None:
+        lines.append(
+            f"            leading_prefix_guard={_format_pattern(rule.leading_prefix_guard)},"
+        )
     lines.append("        ),")
     return "\n".join(lines)
 
@@ -152,10 +156,13 @@ def compile_catalog(config_path: Path = CONFIG_PATH) -> tuple[str, CompiledCatal
 
         regex: CompiledPattern | None = None
         leading_prefix_max = 0
+        leading_prefix_guard: CompiledPattern | None = None
         if raw_regex:
             hardened = apply_redos_hardening(rule_id, str(raw_regex))
             translated = translate_re2_to_python(hardened)
-            regex, leading_prefix_max = hoist_leading_word_prefix(translated, rule_id=rule_id)
+            regex, leading_prefix_max, leading_prefix_guard = hoist_leading_word_prefix_guarded(
+                translated, rule_id=rule_id
+            )
         else:
             path_only_ids.append(rule_id)
 
@@ -186,6 +193,7 @@ def compile_catalog(config_path: Path = CONFIG_PATH) -> tuple[str, CompiledCatal
                 keywords=keywords,
                 allowlists=allowlists,
                 leading_prefix_max=leading_prefix_max,
+                leading_prefix_guard=leading_prefix_guard,
             )
         )
 

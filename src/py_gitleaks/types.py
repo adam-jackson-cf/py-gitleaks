@@ -56,6 +56,7 @@ class CompiledRule:
     keywords: tuple[str, ...] = ()
     allowlists: tuple[CompiledAllowlist, ...] = ()
     leading_prefix_max: int = 0
+    leading_prefix_guard: CompiledPattern | None = None
     tags: tuple[str, ...] = ()
 
 
@@ -252,6 +253,7 @@ _RULE_EXPOSURE_KIND_OVERRIDES: dict[str, ExposureKind] = {
     "private-key": "pem_key",
     "jwt": "jwt",
     "jwt-base64": "jwt",
+    "bearer-auth-token": "auth_header",
     "curl-auth-header": "auth_header",
     "twitter-bearer-token": "auth_header",
     "curl-auth-user": "cli_basic_auth",
@@ -269,6 +271,8 @@ def exposure_kind_for_rule(rule_id: str) -> ExposureKind:
     exact = _RULE_EXPOSURE_KIND_OVERRIDES.get(rule_id)
     if exact is not None:
         return exact
+    if "bearer" in rule_id or "auth-header" in rule_id:
+        return "auth_header"
     if "password" in rule_id:
         return "kv_secret"
     return "prefixed_key"
@@ -326,7 +330,10 @@ class PythonRegexAdapter:
         if source.startswith("(?:)(?:)"):
             from py_gitleaks._linear_regex import LinearCurlRegex
 
-            return LinearCurlRegex(source, flags)
+            try:
+                return LinearCurlRegex(source, flags)
+            except ValueError:
+                pass
         return _PythonCompiledRegex(re.compile(source, flags_to_re_int(flags)))
 
 

@@ -267,3 +267,133 @@ def test_bearer_and_connection_rules_against_oracle(tmp_path: Path) -> None:
         "bearer-auth-token", "adonet-connection-password", "jdbc-connection-password"
     }
     _assert_report_parity(oracle, findings, tmp_path)
+
+
+def test_leading_newline_allowlist_and_offset_parity_against_oracle(tmp_path: Path) -> None:
+    binary = _resolve_gitleaks_binary()
+    if binary is None:
+        pytest.skip("Gitleaks oracle not installed")
+    az_secret = "abc8Q~1234567890abcdefghijklmnopqrstuv"
+    config = tmp_path / "line_allowlist.toml"
+    config.write_text(
+        '[extend]\nuseDefault = true\n'
+        '[[allowlists]]\nregexTarget = "line"\nregexes = ["Sec-WebSocket-Key"]\n',
+        encoding="utf-8",
+    )
+    root = tmp_path / "src"
+    root.mkdir()
+    b64_az = base64.b64encode(f"hello\n{az_secret}\nworld".encode()).decode("ascii")
+    cases = {
+        "allow_line1.txt": f"hello # gitleaks:allow\n{az_secret}\nworld",
+        "allow_line2.txt": f"hello\n{az_secret} # gitleaks:allow\nworld",
+        "line_al_l1.txt": f"Sec-WebSocket-Key: foo\n{az_secret}\n",
+        "line_al_l2.txt": f"hello\n{az_secret} Sec-WebSocket-Key\n",
+        "plain.txt": f"hello\n{az_secret}\nworld",
+        "decoded.txt": f'x="{b64_az}"\n',
+    }
+    for name, content in cases.items():
+        (root / name).write_bytes(content.encode("utf-8"))
+    oracle = _run_gitleaks_dir(binary, root, config_path=config, decode_depth=1)
+    findings = create_scanner(config_path=config, decode_depth=1).scan_files(
+        [root / name for name in cases], root=root
+    )
+    assert {f.file_path for f in findings} == {
+        "allow_line1.txt", "line_al_l1.txt", "plain.txt", "decoded.txt"
+    }
+    _assert_report_parity(oracle, findings, root)
+
+
+@pytest.mark.parametrize(
+    ("name", "regex", "content"),
+    [
+        ("multiline", r"(?m)^secret=([a-z0-9]{10,})$", "first\nsecret=abcdefghij12\nlast\n"),
+        ("dotall", r"(?s)BEGIN.*END", "BEGIN\nmiddle\nEND\n"),
+        ("ungreedy", r"(?U)a.*b", "a1b2b\n"),
+        ("ungreedy_flip", r"(?U)a.*?b", "a1b2b\n"),
+        ("ungreedy_braces", r"(?U)a{1,3}", "aaa\n"),
+        ("combined_s_neg_i_hit", r"(?i)abc(?s-i)DEF.GHI", "ABCDEF\nGHI\n"),
+        ("combined_s_neg_i_miss", r"(?i)abc(?s-i)DEF.GHI", "ABCdef\nGHI\n"),
+        ("combined_neg_is", r"(?i)abc(?-is)DEF.GHI", "ABCDEF\nGHI\n"),
+        ("negated_class_rbracket", r"(?i)[^]a](?-i)x", "bx\nax\n]x\nbX\n"),
+        ("mid_multiline_alt", r"foo|(?m)^bar$|^baz$", "line1\nbaz\n"),
+    ],
+)
+def test_re2_flags_and_charclass_parity_against_oracle(
+    tmp_path: Path, name: str, regex: str, content: str
+) -> None:
+    binary = _resolve_gitleaks_binary()
+    if binary is None:
+        pytest.skip("Gitleaks oracle not installed")
+    config = tmp_path / f"{name}.toml"
+    config.write_text(
+        f'[[rules]]\nid = "re2-{name}"\ndescription = "RE2 parity"\nregex = {json.dumps(regex)}\n',
+        encoding="utf-8",
+    )
+    root = tmp_path / "src"
+    root.mkdir()
+    target = root / "sample.txt"
+    target.write_bytes(content.encode("utf-8"))
+    oracle = _run_gitleaks_dir(binary, root, config_path=config, decode_depth=0)
+    findings = create_scanner(config_path=config, decode_depth=0).scan_file(
+        target, display_path="sample.txt"
+    )
+    _assert_report_parity(oracle, findings, root)
+
+
+def test_custom_override_hoisting_and_curl_parity_against_oracle(tmp_path: Path) -> None:
+    binary = _resolve_gitleaks_binary()
+    if binary is None:
+        pytest.skip("Gitleaks oracle not installed")
+    config = tmp_path / "overrides.toml"
+    config.write_text(
+        '[[rules]]\nid = "generic-api-key"\ndescription = "Custom generic"\n'
+        'regex = \'\'\'(?i)[\\w.-]{0,50}?(?:access|auth|mysecret)[\\s=]+([a-z0-9]{12,})\'\'\'\n'
+        'secretGroup = 1\n'
+        '[[rules]]\nid = "top-alt"\ndescription = "Top alt"\n'
+        'regex = \'\'\'(?i)[\\w.-]{0,50}?foo=([a-z0-9]{10,})|bar=([a-z0-9]{10,})\'\'\'\n'
+        '[[rules]]\nid = "curl-auth-header"\ndescription = "Custom curl header"\n'
+        'regex = \'\'\'\\bcurl\\b(?:.*?|.*?(?:[\\r\\n]{1,2}.*?){1,5})\\s+Bearer\\s+([A-Za-z0-9]{16,})\'\'\'\n'
+        'secretGroup = 1\n'
+        '[[rules]]\nid = "curl-auth-user"\ndescription = "Custom curl user"\n'
+        'regex = \'\'\'(?:)(?:)\\bcurl\\b\\s+token=([A-Za-z0-9]{16,})\'\'\'\n'
+        'secretGroup = 1\n',
+        encoding="utf-8",
+    )
+    root = tmp_path / "src"
+    root.mkdir()
+    target = root / "cases.txt"
+    target.write_text(
+        "mysecret=abcdefghij1234\n"
+        "prefix_bar=abcdefghij12\n"
+        "curl -v Bearer AbCdEfGh12345678\n"
+        "curl token=ZyXwVuTs87654321\n",
+        encoding="utf-8",
+    )
+    oracle = _run_gitleaks_dir(binary, root, config_path=config, decode_depth=0)
+    findings = create_scanner(config_path=config, decode_depth=0).scan_file(
+        target, display_path="cases.txt"
+    )
+    assert {f.rule_id for f in findings} == {
+        "generic-api-key", "top-alt", "curl-auth-header", "curl-auth-user"
+    }
+    _assert_report_parity(oracle, findings, root)
+
+    # Also verify built-in atlassian-api-token preserves exact branch columns under guarded hoisting.
+    suffix = (
+        "aB1cD2eF3gH4iJ5kL6mN7oP8qR9sT0uVwXyZ_-"
+        "aB1cD2eF3gH4iJ5kL6mN7oP8qR9sT0uVwXyZ_-"
+        "aB1cD2eF3gH4iJ5kL6mN7oP8qR9sT0uVwXyZ_-"
+        "aB1cD2eF3gH4iJ5kL6mN7oP8qR9sT0uVwXyZ_-"
+        "aB1cD2eF3gH4iJ5kL6mN7oP8qR9sT0uVwX"
+    )
+    at_root = tmp_path / "atlassian"
+    at_root.mkdir()
+    at_file = at_root / "tokens.txt"
+    at_file.write_text(
+        f"prefix.ATATT3{suffix}\nmy_jira_token = 'a1b2c3d4e5f6g7h8i9j0a1b2'\n",
+        encoding="utf-8",
+    )
+    at_oracle = _run_gitleaks_dir(binary, at_root, decode_depth=0)
+    at_findings = create_scanner(decode_depth=0).scan_file(at_file, display_path="tokens.txt")
+    assert len(at_findings) == 2
+    _assert_report_parity(at_oracle, at_findings, at_root)

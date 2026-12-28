@@ -32,7 +32,10 @@ class LinearCurlRegex:
         # C-accelerated rejection keeps the common no-credential path cheap.
         # This is only a necessary-condition filter: the VM still chooses the
         # exact full match, so overlapping suffix matches are never discarded.
-        boundary = source.index(")[ \\t\\n\\r](?:-") + 1
+        marker = r")[ \t\n\r](?:-"
+        if marker not in source:
+            raise ValueError("pattern does not match built-in linear curl shape")
+        boundary = source.index(marker) + 1
         self._suffix = re.compile(source[boundary:], native_flags)
 
     def _emit(self, op: str, arg: Any = None, out: int = -1, other: int = -1) -> int:
