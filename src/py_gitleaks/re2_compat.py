@@ -7,6 +7,7 @@ and ``py_gitleaks.config_loader`` (runtime TOML extension loading).
 from __future__ import annotations
 
 import re
+import unicodedata
 
 from py_gitleaks.types import CompiledPattern, flags_to_re_int
 
@@ -192,8 +193,19 @@ def _consume_escape(pattern: str, index: int) -> tuple[str, int]:
     return pattern[index : index + 2], index + 2
 
 
+_CONTROL_ESCAPE_CODEPOINTS: dict[str, int] = {
+    "a": 7,
+    "b": 8,
+    "t": 9,
+    "n": 10,
+    "v": 11,
+    "f": 12,
+    "r": 13,
+}
+
+
 def _escape_codepoint(esc: str) -> int | None:
-    """Return the codepoint of a ``\\xHH`` / ``\\uHHHH`` / ``\\UHHHHHHHH`` escape."""
+    """Return the codepoint of a literal regex escape, or ``None`` for shorthands."""
     if (
         (esc.startswith(r"\x") and len(esc) == 4)
         or (esc.startswith(r"\u") and len(esc) == 6)
@@ -203,6 +215,17 @@ def _escape_codepoint(esc: str) -> int | None:
             return int(esc[2:], 16)
         except ValueError:
             return None
+    if esc.startswith(r"\N{") and esc.endswith("}"):
+        try:
+            return ord(unicodedata.lookup(esc[3:-1]))
+        except (KeyError, ValueError):
+            return None
+    if len(esc) == 2 and esc[0] == "\\":
+        ch = esc[1]
+        if ch in _CONTROL_ESCAPE_CODEPOINTS:
+            return _CONTROL_ESCAPE_CODEPOINTS[ch]
+        if not ch.isalnum():
+            return ord(ch)
     return None
 
 

@@ -156,6 +156,18 @@ def test_translate_re2_to_python_handles_flags_posix_named_groups_and_anchors() 
     assert hex_re.search("acX") is not None
     assert hex_re.search("acx") is None
 
+    esc_range = translate_re2_to_python(r"(?i:[A-\]]+)X")
+    er_re = re.compile(esc_range.source, flags_to_re_int(esc_range.flags))
+    assert er_re.search("abcX") is not None
+    assert er_re.search("]X") is not None
+    assert er_re.search("abcx") is None
+
+    named_esc = translate_re2_to_python(r"(?i)\N{LATIN SMALL LETTER A}(?-i)X")
+    ne_re = re.compile(named_esc.source, flags_to_re_int(named_esc.flags))
+    assert ne_re.search("AX") is not None
+    assert ne_re.search("aX") is not None
+    assert ne_re.search("Ax") is None
+
 
 
 def test_allowlist_or_and_paths_regex_target_and_stopwords() -> None:
@@ -568,3 +580,15 @@ def test_custom_rule_override_hoisting_and_curl_fallback() -> None:
         "head\nSECRET_12345678\ntail"
     )
     assert [(f.match, f.secret) for f in nl_findings] == [("SECRET_12345678", "SECRET_12345678")]
+
+    # Hoisted prefix extension must not mask trailing newline trimming during secret extraction.
+    hoist_nl = load_toml_config_text(
+        '[[rules]]\nid = "hoist-nl"\ndescription = "Hoisted prefix + trailing newline"\n'
+        'regex = \'\'\'(?i)[\\w.-]{0,50}?token=(SYNTH_[A-Z0-9]{8}\\n)\'\'\'\nsecretGroup = 1\n'
+    )
+    hoist_nl_findings = create_scanner(catalog=hoist_nl, decode_depth=0).scan(
+        "my_prefix_token=SYNTH_12345678\nnext"
+    )
+    assert [(f.match, f.secret) for f in hoist_nl_findings] == [
+        ("my_prefix_token=SYNTH_12345678", "my_prefix_token=SYNTH_12345678")
+    ]

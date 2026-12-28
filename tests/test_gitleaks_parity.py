@@ -322,6 +322,7 @@ def test_leading_newline_allowlist_and_offset_parity_against_oracle(tmp_path: Pa
         ("cross_case_Z_a", r"(?i)[Z-a]+(?-i)X", "zX\nAX\n[X\n"),
         ("hex_escape_outside", r"(?i)\x61(?-i)X", "AX\naX\n"),
         ("hex_escape_class", r"(?i)[\x61-\x63](?-i)X", "BX\nbX\n"),
+        ("escaped_range_rbracket", r"(?i:[A-\]]+)X", "abcX\n]X\n[X\n"),
     ],
 )
 def test_re2_flags_and_charclass_parity_against_oracle(
@@ -431,6 +432,8 @@ def test_round2_edge_cases_parity_against_oracle(tmp_path: Path) -> None:
         'regex = \'\'\'(\\nSECRET_[0-9]{8}\\n)\'\'\'\nsecretGroup = 1\n'
         '[[rules]]\nid = "nl-mid"\ndescription = "NL mid"\n'
         'regex = \'\'\'head(\\nMIDSEC_[0-9]{8}\\n)tail\'\'\'\nsecretGroup = 1\n'
+        '[[rules]]\nid = "hoist-nl"\ndescription = "Hoisted prefix + trailing newline"\n'
+        'regex = \'\'\'(?i)[\\w.-]{0,50}?token=(SYNTH_[A-Z0-9]{8}\\n)\'\'\'\nsecretGroup = 1\n'
         '[[rules]]\nid = "curl-auth-header"\ndescription = "Curl alt"\n'
         'regex = \'\'\'\\bcurl\\b(?:.*?|.*?(?:[\\r\\n]{1,2}.*?){1,5})[ \\t\\n\\r](?:-H)\\s+"Bearer\\s+([A-Za-z0-9]{16,})"|ALT_SECRET_([A-Za-z0-9]{16,})\'\'\'\n'
         '[[rules]]\nid = "curl-auth-user"\ndescription = "Curl non-ASCII"\n'
@@ -445,6 +448,7 @@ def test_round2_edge_cases_parity_against_oracle(tmp_path: Path) -> None:
         (
             "prefix\nSECRET_12345678\nsuffix\n"
             "head\nMIDSEC_87654321\ntail\n"
+            "my_prefix_token=SYNTH_12345678\nnext\n"
             'ALT_SECRET_AbCdEfGh12345678\ncurl -u "é:ZyXwVuTs87654321"\n'
         ).encode()
     )
@@ -453,6 +457,6 @@ def test_round2_edge_cases_parity_against_oracle(tmp_path: Path) -> None:
         target, display_path="cases.txt"
     )
     assert {f.rule_id for f in r2_findings} == {
-        "nl-both", "nl-mid", "curl-auth-header", "curl-auth-user"
+        "nl-both", "nl-mid", "hoist-nl", "curl-auth-header", "curl-auth-user"
     }
     _assert_report_parity(r2_oracle, r2_findings, r2_root)

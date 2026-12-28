@@ -419,6 +419,7 @@ class _DefaultScanner:
             trimmed, lead_trim = _trim_match_newlines(m.text)
             if not trimmed:
                 continue
+            newlines_trimmed = len(trimmed) < len(m.text)
             start_offset = m.index + lead_trim
             end_offset = start_offset + len(trimmed)
             report_start = m.index
@@ -464,7 +465,7 @@ class _DefaultScanner:
                 meta_tags = ()
                 decoded_from = None
 
-            if len(trimmed) < len(m.text):
+            if newlines_trimmed:
                 # Match upstream detect/detect.go: re-run group extraction on the
                 # newline-trimmed match so leading/trailing '\n' captured inside a
                 # secret group cannot leak into Finding.secret.
