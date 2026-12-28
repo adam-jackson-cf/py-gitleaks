@@ -464,9 +464,38 @@ class _DefaultScanner:
                 meta_tags = ()
                 decoded_from = None
 
-            secret, secret_start, secret_end = _extract_secret(
-                m, trimmed, start_offset, rule.secret_group
-            )
+            if len(trimmed) < len(m.text):
+                # Match upstream detect/detect.go: re-run group extraction on the
+                # newline-trimmed match so leading/trailing '\n' captured inside a
+                # secret group cannot leak into Finding.secret.
+                sub_matches = rule.regex.match_all(trimmed)
+                if sub_matches:
+                    sub = sub_matches[0]
+                    sub_spans = (
+                        tuple(
+                            (s[0] + start_offset, s[1] + start_offset)
+                            if s is not None
+                            else None
+                            for s in sub.group_spans
+                        )
+                        if sub.group_spans is not None
+                        else None
+                    )
+                    sub_shifted = RegexMatch(
+                        index=start_offset + sub.index,
+                        text=sub.text,
+                        groups=sub.groups,
+                        group_spans=sub_spans,
+                    )
+                    secret, secret_start, secret_end = _extract_secret(
+                        sub_shifted, trimmed, start_offset, rule.secret_group
+                    )
+                else:
+                    secret, secret_start, secret_end = trimmed, start_offset, end_offset
+            else:
+                secret, secret_start, secret_end = _extract_secret(
+                    m, trimmed, start_offset, rule.secret_group
+                )
             entropy = shannon_entropy(secret)
             if rule.entropy > 0.0 and entropy <= rule.entropy:
                 continue

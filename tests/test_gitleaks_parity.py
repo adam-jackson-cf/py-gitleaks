@@ -316,6 +316,12 @@ def test_leading_newline_allowlist_and_offset_parity_against_oracle(tmp_path: Pa
         ("combined_neg_is", r"(?i)abc(?-is)DEF.GHI", "ABCDEF\nGHI\n"),
         ("negated_class_rbracket", r"(?i)[^]a](?-i)x", "bx\nax\n]x\nbX\n"),
         ("mid_multiline_alt", r"foo|(?m)^bar$|^baz$", "line1\nbaz\n"),
+        ("dollar_trailing_nl", r"SECRET_[0-9]{8}$", "SECRET_12345678\n"),
+        ("dollar_eof", r"SECRET_[0-9]{8}$", "SECRET_12345678"),
+        ("cross_case_A_under", r"(?i)[A-_]+(?-i)X", "abcX\n^X\n_X\n"),
+        ("cross_case_Z_a", r"(?i)[Z-a]+(?-i)X", "zX\nAX\n[X\n"),
+        ("hex_escape_outside", r"(?i)\x61(?-i)X", "AX\naX\n"),
+        ("hex_escape_class", r"(?i)[\x61-\x63](?-i)X", "BX\nbX\n"),
     ],
 )
 def test_re2_flags_and_charclass_parity_against_oracle(
@@ -397,3 +403,56 @@ def test_custom_override_hoisting_and_curl_parity_against_oracle(tmp_path: Path)
     at_findings = create_scanner(decode_depth=0).scan_file(at_file, display_path="tokens.txt")
     assert len(at_findings) == 2
     _assert_report_parity(at_oracle, at_findings, at_root)
+
+
+def test_round2_edge_cases_parity_against_oracle(tmp_path: Path) -> None:
+    binary = _resolve_gitleaks_binary()
+    if binary is None:
+        pytest.skip("Gitleaks oracle not installed")
+
+    # 1. Built-in sidekiq-sensitive-url with vs without trailing newline ($ -> \Z).
+    sk_root = tmp_path / "sidekiq"
+    sk_root.mkdir()
+    (sk_root / "trailing_nl.txt").write_bytes(
+        b"https://a1b2c3d4:e5f6a7b8@gems.contribsys.com\n"
+    )
+    (sk_root / "no_nl.txt").write_bytes(b"https://a1b2c3d4:e5f6a7b8@gems.contribsys.com")
+    sk_oracle = _run_gitleaks_dir(binary, sk_root, decode_depth=0)
+    sk_findings = create_scanner(decode_depth=0).scan_files(
+        [sk_root / "trailing_nl.txt", sk_root / "no_nl.txt"], root=sk_root
+    )
+    assert [f.file_path for f in sk_findings] == ["no_nl.txt"]
+    _assert_report_parity(sk_oracle, sk_findings, sk_root)
+
+    # 2. Captured leading/trailing newlines inside secretGroup + LinearCurlRegex edge fallbacks.
+    cfg = tmp_path / "round2.toml"
+    cfg.write_text(
+        '[[rules]]\nid = "nl-both"\ndescription = "NL both"\n'
+        'regex = \'\'\'(\\nSECRET_[0-9]{8}\\n)\'\'\'\nsecretGroup = 1\n'
+        '[[rules]]\nid = "nl-mid"\ndescription = "NL mid"\n'
+        'regex = \'\'\'head(\\nMIDSEC_[0-9]{8}\\n)tail\'\'\'\nsecretGroup = 1\n'
+        '[[rules]]\nid = "curl-auth-header"\ndescription = "Curl alt"\n'
+        'regex = \'\'\'\\bcurl\\b(?:.*?|.*?(?:[\\r\\n]{1,2}.*?){1,5})[ \\t\\n\\r](?:-H)\\s+"Bearer\\s+([A-Za-z0-9]{16,})"|ALT_SECRET_([A-Za-z0-9]{16,})\'\'\'\n'
+        '[[rules]]\nid = "curl-auth-user"\ndescription = "Curl non-ASCII"\n'
+        'regex = \'\'\'\\bcurl\\b(?:.*|.*(?:[\\r\\n]{1,2}.*){1,5})[ \\t\\n\\r](?:-u)\\s+"[à-ÿ]:([A-Za-z0-9]{16,})"\'\'\'\n'
+        'secretGroup = 1\n',
+        encoding="utf-8",
+    )
+    r2_root = tmp_path / "r2"
+    r2_root.mkdir()
+    target = r2_root / "cases.txt"
+    target.write_bytes(
+        (
+            "prefix\nSECRET_12345678\nsuffix\n"
+            "head\nMIDSEC_87654321\ntail\n"
+            'ALT_SECRET_AbCdEfGh12345678\ncurl -u "é:ZyXwVuTs87654321"\n'
+        ).encode()
+    )
+    r2_oracle = _run_gitleaks_dir(binary, r2_root, config_path=cfg, decode_depth=0)
+    r2_findings = create_scanner(config_path=cfg, decode_depth=0).scan_file(
+        target, display_path="cases.txt"
+    )
+    assert {f.rule_id for f in r2_findings} == {
+        "nl-both", "nl-mid", "curl-auth-header", "curl-auth-user"
+    }
+    _assert_report_parity(r2_oracle, r2_findings, r2_root)

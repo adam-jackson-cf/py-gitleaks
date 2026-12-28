@@ -25,6 +25,8 @@ class LinearCurlRegex:
     def __init__(self, source: str, flags: str) -> None:
         native_flags = flags_to_re_int(flags)
         parsed = P.parse(source, native_flags)
+        if len(parsed) == 1 and parsed[0][0] is C.BRANCH:
+            raise ValueError("top-level alternation is not supported in linear curl regex")
         self._groups = parsed.state.groups - 1
         self._code: list[tuple[str, Any, int, int]] = []
         self._entry = self._sequence(parsed, self._emit("match"), native_flags)
@@ -83,6 +85,8 @@ class LinearCurlRegex:
                     table = tuple(value != 10 or bool(flags & re.DOTALL) for value in range(128))
                     non_ascii = True
                 elif op in (C.LITERAL, C.NOT_LITERAL):
+                    if arg >= 128:
+                        raise ValueError(f"non-ASCII literal in linear curl regex: {arg}")
                     table = tuple((value == arg) == (op is C.LITERAL) for value in range(128))
                     non_ascii = op is C.NOT_LITERAL
                 else:
@@ -113,8 +117,12 @@ class LinearCurlRegex:
             if op is C.NEGATE:
                 continue
             if op is C.LITERAL:
+                if arg >= 128:
+                    raise ValueError(f"non-ASCII class literal in linear curl regex: {arg}")
                 found |= value == arg
             elif op is C.RANGE:
+                if arg[0] >= 128 or arg[1] >= 128:
+                    raise ValueError(f"non-ASCII class range in linear curl regex: {arg}")
                 found |= arg[0] <= value <= arg[1]
             elif op is C.CATEGORY:
                 if arg is C.CATEGORY_WORD:

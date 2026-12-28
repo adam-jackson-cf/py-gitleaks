@@ -137,6 +137,25 @@ def test_translate_re2_to_python_handles_flags_posix_named_groups_and_anchors() 
     assert nrb_re.search("Ax") is None
     assert nrb_re.search("bX") is None
 
+    # Unanchored '$' without (?m) must match only end-of-text (\Z), never before trailing '\n'.
+    end_anchor = translate_re2_to_python(r"SECRET_[0-9]{8}$")
+    end_re = re.compile(end_anchor.source, flags_to_re_int(end_anchor.flags))
+    assert end_re.search("SECRET_12345678") is not None
+    assert end_re.search("SECRET_12345678\n") is None
+
+    # Cross-case ASCII ranges and hex letter escapes under manual case-insensitive mode.
+    cross_range = translate_re2_to_python(r"(?i)[A-_]+(?-i)X")
+    cr_re = re.compile(cross_range.source, flags_to_re_int(cross_range.flags))
+    assert cr_re.search("abcX") is not None
+    assert cr_re.search("_X") is not None
+    assert cr_re.search("abcx") is None
+
+    hex_ci = translate_re2_to_python(r"(?i)\x61[\x62-\x63](?-i)X")
+    hex_re = re.compile(hex_ci.source, flags_to_re_int(hex_ci.flags))
+    assert hex_re.search("ABX") is not None
+    assert hex_re.search("acX") is not None
+    assert hex_re.search("acx") is None
+
 
 
 def test_allowlist_or_and_paths_regex_target_and_stopwords() -> None:
@@ -526,3 +545,26 @@ def test_custom_rule_override_hoisting_and_curl_fallback() -> None:
         "curl -v Bearer AbCdEfGh12345678\ncurl token=ZyXwVuTs87654321\n"
     )
     assert {f.rule_id for f in curl_findings} == {"curl-auth-header", "curl-auth-user"}
+
+    # Custom curl overrides with top-level alternation or non-ASCII literals/ranges fall back safely.
+    curl_edge = load_toml_config_text(
+        '[[rules]]\nid = "curl-auth-header"\ndescription = "Curl alt"\n'
+        'regex = \'\'\'\\bcurl\\b(?:.*?|.*?(?:[\\r\\n]{1,2}.*?){1,5})[ \\t\\n\\r](?:-H)\\s+"Bearer\\s+([A-Za-z0-9]{16,})"|ALT_SECRET_([A-Za-z0-9]{16,})\'\'\'\n'
+        '[[rules]]\nid = "curl-auth-user"\ndescription = "Curl non-ASCII"\n'
+        'regex = \'\'\'\\bcurl\\b(?:.*|.*(?:[\\r\\n]{1,2}.*){1,5})[ \\t\\n\\r](?:-u)\\s+"[à-ÿ]:([A-Za-z0-9]{16,})"\'\'\'\n'
+        'secretGroup = 1\n'
+    )
+    edge_findings = create_scanner(catalog=curl_edge, decode_depth=0).scan(
+        'ALT_SECRET_AbCdEfGh12345678\ncurl -u "é:ZyXwVuTs87654321"\n'
+    )
+    assert {f.rule_id for f in edge_findings} == {"curl-auth-header", "curl-auth-user"}
+
+    # Captured leading/trailing newlines in a secret group follow upstream trimmed re-extraction.
+    nl_group = load_toml_config_text(
+        '[[rules]]\nid = "nl-group"\ndescription = "Captured newlines"\n'
+        'regex = \'\'\'(\\nSECRET_[0-9]{8}\\n)\'\'\'\nsecretGroup = 1\n'
+    )
+    nl_findings = create_scanner(catalog=nl_group, decode_depth=0).scan(
+        "head\nSECRET_12345678\ntail"
+    )
+    assert [(f.match, f.secret) for f in nl_findings] == [("SECRET_12345678", "SECRET_12345678")]

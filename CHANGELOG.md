@@ -5,6 +5,13 @@ All notable changes to `py-gitleaks` will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.2.2] - 2026-12-28
+
+### Fixed
+- `translate_re2_to_python()` now translates unanchored `$` without `(?m)` to `\Z` (preventing trailing-newline mismatches such as `sidekiq-sensitive-url` on single-line files ending with `\n`) and folds cross-case ASCII ranges (e.g. `[A-_]`, `[Z-a]`) and hex/Unicode letter escapes (e.g. `\x61`, `[\x61-\x63]`) under manual case-insensitive mode.
+- Secret extraction on matches with trimmed leading or trailing newlines now re-runs group capture on the trimmed match (matching Gitleaks `8.30.1` `detect/detect.go`), preventing captured newlines from leaking into `Finding.secret`.
+- `LinearCurlRegex` and `apply_redos_hardening()` now reject top-level alternations and non-ASCII literals/ranges (`>= 128`) so custom curl rule overrides fall back cleanly to standard regex compilation.
+
 ## [0.2.1] - 2026-12-28
 
 ### Fixed

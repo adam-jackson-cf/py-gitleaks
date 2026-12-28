@@ -20,7 +20,7 @@ _GENERIC_API_KEY_ALT = (
 _ATLASSIAN_BRANCH1_PREFIX = (
     r"(?:(?-i:ATLASSIAN|[Aa]tlassian)|(?-i:CONFLUENCE|[Cc]onfluence)|(?-i:JIRA|[Jj]ira))"
 )
-_ATLASSIAN_BRANCH2_SUFFIX = r'''|\b(ATATT3[A-Za-z0-9_\-=]{186})(?:[\x60'"\s;]|\\[nr]|$)'''
+_ATLASSIAN_BRANCH2_SUFFIX = r'''|\b(ATATT3[A-Za-z0-9_\-=]{186})(?:[\x60'"\s;]|\\[nr]|\Z)'''
 
 _DUP_PREFIX_RE = re.compile(
     r"\[\\w\.-\]\{0,50\}\?\(\?:(?:\(\?[imsU-]+\))?\[\\w\.-\]\{0,50\}\?"
@@ -53,13 +53,20 @@ def apply_redos_hardening(rule_id: str, pattern: str) -> str:
     """Apply compile-time ReDoS hardening for backtracking NFA regex engines."""
     out = _DUP_PREFIX_RE.sub(lambda _m: r"[\w.-]{0,100}?(?:", pattern)
     if (
-        (
-            rule_id == "curl-auth-header"
-            and out.startswith(r"\bcurl\b" + _CURL_MULTILINE_WILDCARD + _LINEAR_CURL_SUFFIX_MARKER)
-        )
-        or (
-            rule_id == "curl-auth-user"
-            and out.startswith(r"\bcurl\b" + _CURL_MULTILINE_ALT + _LINEAR_CURL_SUFFIX_MARKER)
+        not _has_top_level_alternation(out)
+        and (
+            (
+                rule_id == "curl-auth-header"
+                and out.startswith(
+                    r"\bcurl\b" + _CURL_MULTILINE_WILDCARD + _LINEAR_CURL_SUFFIX_MARKER
+                )
+            )
+            or (
+                rule_id == "curl-auth-user"
+                and out.startswith(
+                    r"\bcurl\b" + _CURL_MULTILINE_ALT + _LINEAR_CURL_SUFFIX_MARKER
+                )
+            )
         )
     ):
         # Keep the original regex language, captures, and greediness. The
@@ -185,35 +192,69 @@ def _consume_escape(pattern: str, index: int) -> tuple[str, int]:
     return pattern[index : index + 2], index + 2
 
 
+def _escape_codepoint(esc: str) -> int | None:
+    """Return the codepoint of a ``\\xHH`` / ``\\uHHHH`` / ``\\UHHHHHHHH`` escape."""
+    if (
+        (esc.startswith(r"\x") and len(esc) == 4)
+        or (esc.startswith(r"\u") and len(esc) == 6)
+        or (esc.startswith(r"\U") and len(esc) == 10)
+    ):
+        try:
+            return int(esc[2:], 16)
+        except ValueError:
+            return None
+    return None
+
+
+def _read_class_atom(content: str, index: int) -> tuple[str, int | None, int]:
+    """Consume one character-class element and return ``(token, codepoint, next_index)``."""
+    ch = content[index]
+    if ch == "\\" and index + 1 < len(content):
+        esc, nxt = _consume_escape(content, index)
+        return esc, _escape_codepoint(esc), nxt
+    return ch, ord(ch), index + 1
+
+
 def _expand_char_class_case_insensitive(content: str) -> str:
     """Expand ASCII letters and ranges inside a character class for case-insensitive matching."""
     out: list[str] = []
     i = 0
     n = len(content)
     while i < n:
-        ch = content[i]
-        if ch == "\\" and i + 1 < n:
-            esc, i = _consume_escape(content, i)
-            out.append(esc)
+        if i == 0 and content[i] == "^":
+            out.append("^")
+            i += 1
             continue
-        if i + 2 < n and content[i + 1] == "-" and content[i + 2] != "]":
-            start = ch
-            end = content[i + 2]
-            if "a" <= start <= "z" and "a" <= end <= "z":
-                out.append(f"{start}-{end}{start.upper()}-{end.upper()}")
-            elif "A" <= start <= "Z" and "A" <= end <= "Z":
-                out.append(f"{start}-{end}{start.lower()}-{end.lower()}")
-            else:
-                out.append(f"{start}-{end}")
-            i += 3
+        start_tok, start_cp, after_start = _read_class_atom(content, i)
+        if after_start + 1 < n and content[after_start] == "-" and content[after_start + 1] != "]":
+            end_tok, end_cp, after_end = _read_class_atom(content, after_start + 1)
+            out.append(f"{start_tok}-{end_tok}")
+            if start_cp is not None and end_cp is not None and start_cp <= end_cp:
+                # Add opposite-case counterparts for any ASCII letters inside [start_cp, end_cp].
+                u_lo = max(start_cp, 65)
+                u_hi = min(end_cp, 90)
+                if u_lo <= u_hi:
+                    out.append(
+                        chr(u_lo + 32)
+                        if u_lo == u_hi
+                        else f"{chr(u_lo + 32)}-{chr(u_hi + 32)}"
+                    )
+                l_lo = max(start_cp, 97)
+                l_hi = min(end_cp, 122)
+                if l_lo <= l_hi:
+                    out.append(
+                        chr(l_lo - 32)
+                        if l_lo == l_hi
+                        else f"{chr(l_lo - 32)}-{chr(l_hi - 32)}"
+                    )
+            i = after_end
             continue
-        if ("a" <= ch <= "z") or ("A" <= ch <= "Z"):
-            lo = ch.lower()
-            hi = ch.upper()
-            out.append(ch if lo == hi else f"{lo}{hi}")
+        if start_cp is not None and ((65 <= start_cp <= 90) or (97 <= start_cp <= 122)):
+            ch_val = chr(start_cp)
+            out.append(f"{ch_val.lower()}{ch_val.upper()}")
         else:
-            out.append(ch)
-        i += 1
+            out.append(start_tok)
+        i = after_start
     return "".join(out)
 
 
@@ -366,7 +407,12 @@ def translate_re2_to_python(raw: str) -> CompiledPattern:
 
         if ch == "\\" and i + 1 < n:
             esc, i = _consume_escape(pattern, i)
-            out.append(esc)
+            cp = _escape_codepoint(esc) if ci and not native_ci else None
+            if cp is not None and ((65 <= cp <= 90) or (97 <= cp <= 122)):
+                letter = chr(cp)
+                out.append(f"[{letter.lower()}{letter.upper()}]")
+            else:
+                out.append(esc)
             continue
 
         if ch == "[":
@@ -462,8 +508,20 @@ def translate_re2_to_python(raw: str) -> CompiledPattern:
             i += 1
             continue
 
-        if ch in ("^", "$") and ml != native_ml:
-            out.append(f"(?m:{ch})" if ml else f"(?-m:{ch})")
+        if ch == "^" and ml != native_ml:
+            out.append("(?m:^)" if ml else r"\A")
+            i += 1
+            continue
+
+        if ch == "$":
+            # In RE2, unanchored '$' without (?m) matches only end-of-text (\Z),
+            # never before a trailing '\n' as Python's '$' does.
+            if not ml:
+                out.append(r"\Z")
+            elif not native_ml:
+                out.append("(?m:$)")
+            else:
+                out.append("$")
             i += 1
             continue
 
